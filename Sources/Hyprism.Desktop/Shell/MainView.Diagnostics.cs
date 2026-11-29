@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Hyprism Launcher
 // SPDX-License-Identifier: GPL-3.0-only
 
+using System.IO.Compression;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 
@@ -15,6 +16,7 @@ public sealed partial class MainView
         MobileDiagnosticsTitle.Text = ServerText("Launch diagnostics", "Диагностика запуска");
         MobileDiagnosticsClose.Content = ServerText("Close", "Закрыть");
         MobileRecoveryButton.Content = ServerText("Use recovery settings on next launch", "Безопасные настройки при следующем запуске");
+        MobileArchiveCheckButton.Content = ServerText("Check game archive", "Проверить игровой архив");
         MobileReportCopyButton.Content = ServerText("Copy diagnostic report", "Копировать отчёт");
         MobileDiagnosticsHint.Text = ServerText(
             "Recovery sets 360p, 30 FPS, lighter textures and disables world pre-generation. Worlds, mods and account data are not deleted. This is not a repair of the game client.",
@@ -87,6 +89,43 @@ public sealed partial class MainView
             RefreshDiagnosticsReport();
         }
         catch (Exception ex) { MobileDiagnosticsStatus.Text = ex.GetType().Name; }
+#endif
+    }
+
+    private async void OnCheckGameArchiveClicked(object? sender, RoutedEventArgs args)
+    {
+#if ANDROID
+        MobileArchiveCheckButton.IsEnabled = false;
+        MobileDiagnosticsStatus.Text = ServerText("Reading Assets.zip…", "Проверка читаемости Assets.zip…");
+        try
+        {
+            var root = global::Android.App.Application.Context.GetExternalFilesDir(null)?.AbsolutePath
+                ?? throw new IOException("Application storage unavailable");
+            var result = await Task.Run(() =>
+            {
+                using var archive = ZipFile.OpenRead(Path.Combine(root, "Assets.zip"));
+                if (archive.Entries.Count == 0) throw new InvalidDataException("Empty archive");
+                long total = 0;
+                var buffer = new byte[65536];
+                foreach (var entry in archive.Entries)
+                {
+                    using var stream = entry.Open();
+                    long read = 0;
+                    int n;
+                    while ((n = stream.Read(buffer, 0, buffer.Length)) > 0) read += n;
+                    if (read != entry.Length) throw new InvalidDataException("Incorrect entry length");
+                    total += read;
+                }
+                return (archive.Entries.Count, total);
+            });
+            MobileDiagnosticsStatus.Text = ServerText("Archive readable (not an authenticity check): ",
+                "Архив читается (подлинность не проверена): ") + $"{result.Count} / {result.total / 1073741824.0:F2} GiB";
+        }
+        catch (Exception ex)
+        {
+            MobileDiagnosticsStatus.Text = ServerText("Archive check failed: ", "Ошибка проверки архива: ") + ex.GetType().Name;
+        }
+        finally { MobileArchiveCheckButton.IsEnabled = true; }
 #endif
     }
 
