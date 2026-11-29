@@ -32,4 +32,6 @@ cp "$server/out/libc++_shared.so" "$r/jdk/lib/"
 cp "$server/out/librocksdb.so" "$server/out/libzstd-jni.so" "$r/natives/"
 cp "$server/out/libzstd.so" "$server/out/libquiche.so" "$r/jar-natives/"
 (cd "$r" && zip -qry -9 "$out/assets/runtime.zip" jdk natives jar-natives)
+# Content identity, independent of ZIP timestamps and launcher version.
+(cd "$r" && find jdk natives jar-natives -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum | cut -d" " -f1 > "$out/assets/runtime.sha256"
 du -sh "$out"/* "$out/assets/runtime.zip"

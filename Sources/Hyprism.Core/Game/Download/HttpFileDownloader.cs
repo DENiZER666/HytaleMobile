@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 using System.Net.Http.Headers;
+using System.Diagnostics;
 using Hyprism.Core.Infrastructure;
 using System.Net;
 
@@ -60,7 +61,7 @@ public class HttpFileDownloader : IFileDownloader
             {
                 Logger.Info("Download", $"Resuming download from byte {existingLength} of {totalBytes}");
             }
-            else if (existingLength >= totalBytes && totalBytes > 0)
+            else if (existingLength == totalBytes && totalBytes > 0)
             {
                 Logger.Info("Download", "File already downloaded fully.");
                 progressCallback?.Invoke(100, totalBytes, totalBytes);
@@ -82,48 +83,67 @@ public class HttpFileDownloader : IFileDownloader
 
                 using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 
-                if (canResume && response.StatusCode != HttpStatusCode.PartialContent)
+                if (canResume && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
                 {
-                    Logger.Warning("Download", "Server did not accept Range header, restarting download.");
-                    canResume = false;
-                    existingLength = 0;
+                    File.Delete(destinationPath);
+                    throw new IOException("Remote range no longer available; retrying from zero.");
                 }
-                else if (!response.IsSuccessStatusCode)
-                {
-                    var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-                    Logger.Error("Download", $"Download failed from {url}: HTTP {(int)response.StatusCode} {response.StatusCode}. Response: {errorBody[..Math.Min(500, errorBody.Length)]}");
+                if (!response.IsSuccessStatusCode)
                     throw new HttpRequestException(
                         $"Download failed: HTTP {(int)response.StatusCode} {response.StatusCode}",
-                        null,
-                        response.StatusCode);
-                }
+                        null, response.StatusCode);
 
-                if (totalBytes <= 0)
+                if (response.StatusCode == HttpStatusCode.PartialContent)
                 {
-                    totalBytes = response.Content.Headers.ContentLength ?? -1;
-                    if (canResume && totalBytes > 0)
+                    var range = response.Content.Headers.ContentRange;
+                    if (!canResume || range?.Unit != "bytes" || range.From != existingLength ||
+                        range.To is not long last || range.Length is not long full ||
+                        last < existingLength || last != full - 1 ||
+                        (totalBytes > 0 && full != totalBytes) ||
+                        (response.Content.Headers.ContentLength is long length && length != full - existingLength))
                     {
-                        totalBytes += existingLength;
+                        if (canResume) File.Delete(destinationPath);
+                        throw new IOException("Invalid Content-Range; refusing to append.");
                     }
+                    totalBytes = full;
+                }
+                else
+                {
+                    if (canResume)
+                        Logger.Warning("Download", "Server did not accept Range header, restarting download.");
+                    canResume = false;
+                    existingLength = 0;
+                    totalBytes = response.Content.Headers.ContentLength ?? totalBytes;
                 }
 
                 FileMode fileMode = canResume ? FileMode.Append : FileMode.Create;
 
                 using var contentStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                using var fileStream = new FileStream(destinationPath, fileMode, FileAccess.Write, FileShare.None, 8192, true);
+                using var fileStream = new FileStream(destinationPath, fileMode, FileAccess.Write, FileShare.None, 65536, true);
 
-                var buffer = new byte[8192];
+                var buffer = new byte[65536];
+                var progressClock = Stopwatch.StartNew();
                 long totalRead = existingLength;
                 int bytesRead;
 
                 while ((bytesRead = await contentStream.ReadAsync(buffer, cancellationToken)) > 0)
                 {
+                    if (totalBytes > 0 && bytesRead > totalBytes - totalRead)
+                    {
+                        await fileStream.FlushAsync(cancellationToken);
+                        fileStream.SetLength(0);
+                        throw new IOException("Download exceeded advertised length.");
+                    }
                     await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken);
                     totalRead += bytesRead;
 
                     // Preserve byte progress when the server omits Content-Length
                     var progress = totalBytes > 0 ? (int)((totalRead * 100) / totalBytes) : 0;
-                    progressCallback?.Invoke(progress, totalRead, totalBytes);
+                    if (progressClock.ElapsedMilliseconds >= 150)
+                    {
+                        progressCallback?.Invoke(progress, totalRead, totalBytes);
+                        progressClock.Restart();
+                    }
                 }
 
                 await fileStream.FlushAsync(cancellationToken);
@@ -134,6 +154,7 @@ public class HttpFileDownloader : IFileDownloader
                     throw new IOException($"Unexpected end of stream: downloaded {totalRead} of {totalBytes} bytes");
                 }
 
+                progressCallback?.Invoke(100, totalRead, totalBytes > 0 ? totalBytes : totalRead);
                 Logger.Info("Download", $"Download finished. {totalRead / 1024 / 1024} MB to {destinationPath}");
                 return;
             }
@@ -214,7 +235,8 @@ public class HttpFileDownloader : IFileDownloader
         }
         catch (Exception ex)
         {
-            Logger.Warning("Download", $"GetFileSizeAsync failed for {url}: {ex.Message}");
+            cancellationToken.ThrowIfCancellationRequested();
+            Logger.Warning("Download", $"GetFileSizeAsync failed: {ex.GetType().Name}");
             return -1;
         }
     }
@@ -243,7 +265,8 @@ public class HttpFileDownloader : IFileDownloader
         }
         catch (Exception ex)
         {
-            Logger.Warning("Download", $"FileExistsAsync failed for {url}: {ex.Message}");
+            cancellationToken.ThrowIfCancellationRequested();
+            Logger.Warning("Download", $"FileExistsAsync failed: {ex.GetType().Name}");
             return false;
         }
     }

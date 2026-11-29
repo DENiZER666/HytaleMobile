@@ -100,11 +100,32 @@ final class ServerSetup {
         }
     }
 
+    private String runtimeStamp() {
+        try (InputStream in = context.getAssets().open("runtime.sha256")) {
+            String value = new String(readAll(in), StandardCharsets.UTF_8).trim();
+            if (value.matches("[0-9a-f]{64}")) return "runtime-v1:" + value;
+        } catch (IOException ignored) { }
+        return apkStamp();
+    }
+
+    private boolean runtimeReady() {
+        if (!new File(files, "jdk/bin/java").canExecute()) return false;
+        for (String name : new String[] { "jdk/lib/server/libjvm.so", "jdk/lib/modules",
+                "natives/librocksdb.so", "natives/libzstd-jni.so",
+                "jar-natives/libzstd.so", "jar-natives/libquiche.so" }) {
+            File file = new File(files, name);
+            if (!file.isFile() || file.length() == 0) return false;
+        }
+        return true;
+    }
+
     private void extractRuntime() throws IOException {
         File stampFile = new File(files, "runtime.stamp");
-        String stamp = apkStamp();
-        if (new File(files, "jdk/bin/java").isFile() && stamp.equals(readText(stampFile)))
+        String stamp = runtimeStamp();
+        if (runtimeReady() && stamp.equals(readText(stampFile)))
             return;
+        if (stampFile.exists() && !stampFile.delete())
+            throw new IOException("could not invalidate runtime stamp");
         progress.report("Instalando o Java do servidor…");
         long start = System.currentTimeMillis();
         deleteTree(new File(files, "jdk"));
@@ -134,6 +155,7 @@ final class ServerSetup {
             }
         }
         new File(home, "tmp").mkdirs();
+        if (!runtimeReady()) throw new IOException("incomplete Java runtime");
         writeText(stampFile, stamp);
         Log.i(TAG, "runtime extracted: " + count + " files in " + (System.currentTimeMillis() - start) + " ms");
     }

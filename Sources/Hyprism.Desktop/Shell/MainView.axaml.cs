@@ -289,7 +289,7 @@ public sealed partial class MainView : UserControl
 
     private void StartSectionWarmUp()
     {
-        if (_isSectionWarmUpStarted ||
+        if (OperatingSystem.IsAndroid() || _isSectionWarmUpStarted ||
             DataContext is not MainWindowViewModel { IsStartupLoading: true })
             return;
 
