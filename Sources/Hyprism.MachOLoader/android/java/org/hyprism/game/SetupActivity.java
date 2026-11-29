@@ -22,6 +22,7 @@ import android.widget.TextView;
  */
 public class SetupActivity extends Activity {
     private TextView status;
+    private java.io.File instanceDirectory;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,22 +38,33 @@ public class SetupActivity extends Activity {
         status.setTextSize(16);
         status.setGravity(Gravity.CENTER);
         status.setPadding(48, 32, 48, 0);
-        status.setText("Preparando o jogo…");
+        status.setText(loc("Preparing game…", "Подготовка игры…", "Preparando o jogo…"));
         layout.addView(status);
         setContentView(layout);
         hideSystemBars();
 
         String gameDir = getIntent() != null ? getIntent().getStringExtra(HytaleActivity.GAME_DIR_EXTRA) : null;
+        instanceDirectory = gameDir == null ? getExternalFilesDir(null) : new java.io.File(gameDir);
         ServerSetup setup = new ServerSetup(this, message -> runOnUiThread(() -> status.setText(message)), gameDir);
         if (!setup.client().isFile()) {
             spinner.setVisibility(ProgressBar.GONE);
-            status.setText("O Hytale ainda não está instalado.\nAbra o launcher e toque em Instalar.");
+            writePhase("client_missing");
+            status.setText(loc("Hytale is not installed. Open the launcher and install it.",
+                "Hytale не установлена. Откройте лаунчер и установите игру.",
+                "O Hytale ainda não está instalado. Abra o launcher e toque em Instalar."));
             return;
         }
         Thread worker = new Thread(() -> {
             try {
+                writePhase("preparing_server");
+                java.io.File recovery = new java.io.File(getFilesDir(), "mobile-recovery-next");
+                if (recovery.isFile()) {
+                    GameSettings.applyRecoveryProfile(this);
+                    if (!recovery.delete()) Log.w("HytaleSetup", "Could not clear recovery request");
+                }
                 setup.run();
                 applyRenderHeight();
+                writePhase("server_prepared");
                 java.io.File world = worldToPregenerate();
                 runOnUiThread(() -> {
                     if (world != null)
@@ -61,10 +73,12 @@ public class SetupActivity extends Activity {
                         startGame();
                 });
             } catch (Exception e) {
+                writePhase("setup_failed");
                 Log.e("HytaleSetup", "setup failed", e);
                 runOnUiThread(() -> {
                     spinner.setVisibility(ProgressBar.GONE);
-                    status.setText("Não foi possível preparar o servidor do jogo:\n" + e.getMessage());
+                    status.setText(loc("Could not prepare the local server.", "Не удалось подготовить локальный сервер.",
+                        "Não foi possível preparar o servidor do jogo:") + "\n" + e.getMessage());
                 });
             }
         }, "HytaleSetup");
@@ -82,8 +96,8 @@ public class SetupActivity extends Activity {
      */
     private void applyRenderHeight() {
         int height = GameSettings.renderHeight(this);
-        java.io.File settings = new java.io.File(getExternalFilesDir(null), "UserData/Settings.json");
-        java.io.File saved = new java.io.File(getFilesDir(), "renderscale.player");
+        java.io.File settings = new java.io.File(instanceDirectory, "UserData/Settings.json");
+        java.io.File saved = new java.io.File(instanceDirectory, "UserData/.hyprism-renderscale.player");
         try {
             if (!settings.isFile())
                 return;
@@ -108,7 +122,7 @@ public class SetupActivity extends Activity {
             }
             if (wanted == current)
                 return;
-            json = m.replaceFirst("$1" + wanted);
+            json = m.replaceFirst(java.util.regex.Matcher.quoteReplacement(m.group(1) + wanted));
             java.nio.file.Files.write(settings.toPath(), json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             Log.i("HytaleSetup", "render scale " + current + "% -> " + wanted + "%");
         } catch (Exception e) {
@@ -123,10 +137,10 @@ public class SetupActivity extends Activity {
     private java.io.File worldToPregenerate() {
         if (!GameSettings.pregenerate(this))
             return null;
-        java.io.File[] saves = new java.io.File(getExternalFilesDir(null), "UserData/Saves").listFiles();
+        java.io.File[] saves = new java.io.File(instanceDirectory, "UserData/Saves").listFiles();
         if (saves == null)
             return null;
-        java.io.File baseline = new java.io.File(getFilesDir(), "pregenerate.baseline");
+        java.io.File baseline = new java.io.File(instanceDirectory, "UserData/.hyprism-pregenerate.baseline");
         boolean first = !baseline.exists();
         java.io.File pick = null;
         for (java.io.File save : saves) {
@@ -165,6 +179,26 @@ public class SetupActivity extends Activity {
         game.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         startActivity(game);
         finish();
+    }
+
+    private String loc(String en, String ru, String pt) {
+        String language = getResources().getConfiguration().getLocales().get(0).getLanguage();
+        return "ru".equals(language) ? ru : "pt".equals(language) ? pt : en;
+    }
+
+    private void writePhase(String phase) {
+        try {
+            android.util.AtomicFile file = new android.util.AtomicFile(new java.io.File(getFilesDir(), "mobile-launch-phase"));
+            java.io.FileOutputStream stream = file.startWrite();
+            try {
+                stream.write((phase + "\n" + System.currentTimeMillis()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                file.finishWrite(stream);
+            } catch (java.io.IOException e) {
+                file.failWrite(stream);
+            }
+        } catch (Exception e) {
+            Log.w("HytaleSetup", "Could not record diagnostic phase", e);
+        }
     }
 
     private void hideSystemBars() {

@@ -1,0 +1,104 @@
+// Copyright (C) 2026 Hyprism Launcher
+// SPDX-License-Identifier: GPL-3.0-only
+
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+
+namespace Hyprism.Desktop.Shell;
+
+public sealed partial class MainView
+{
+    private void InitializeDiagnosticsLabels()
+    {
+        MobileDiagnosticsButton.Content = ServerText("Diagnostics", "Диагностика");
+        ServerDiagnosticsButton.Content = MobileDiagnosticsButton.Content;
+        MobileDiagnosticsTitle.Text = ServerText("Launch diagnostics", "Диагностика запуска");
+        MobileDiagnosticsClose.Content = ServerText("Close", "Закрыть");
+        MobileRecoveryButton.Content = ServerText("Use recovery settings on next launch", "Безопасные настройки при следующем запуске");
+        MobileReportCopyButton.Content = ServerText("Copy diagnostic report", "Копировать отчёт");
+        MobileDiagnosticsHint.Text = ServerText(
+            "Recovery sets 360p, 30 FPS, lighter textures and disables world pre-generation. Worlds, mods and account data are not deleted. This is not a repair of the game client.",
+            "Режим восстановления задаёт 360p, 30 FPS, облегчённые текстуры и отключает предгенерацию. Миры, моды и аккаунт не удаляются. Это не ремонт игрового клиента.");
+    }
+
+    private void OnOpenDiagnosticsClicked(object? sender, RoutedEventArgs args)
+    {
+        InitializeDiagnosticsLabels();
+        RefreshDiagnosticsReport();
+        MobileDiagnosticsOverlay.IsVisible = true;
+    }
+
+    private void OnCloseDiagnosticsClicked(object? sender, RoutedEventArgs args)
+        => MobileDiagnosticsOverlay.IsVisible = false;
+
+    private void RefreshDiagnosticsReport()
+    {
+#if ANDROID
+        try
+        {
+            var context = global::Android.App.Application.Context;
+            var root = context.GetExternalFilesDir(null)?.AbsolutePath;
+            var files = context.FilesDir?.AbsolutePath;
+            if (root is null || files is null) throw new IOException("Application storage unavailable");
+            var report = new List<string>
+            {
+                $"HytaleMobile · {global::Android.OS.Build.Model} · Android {global::Android.OS.Build.VERSION.Release}",
+                ServerText("Default instance file checks (existence only):", "Проверка файлов стандартного профиля (только наличие):")
+            };
+            foreach (var name in new[] { "Client/Hytale.app/Contents/MacOS/HytaleClient", "Assets.zip" })
+                report.Add(name + ": " + (File.Exists(Path.Combine(root, name)) ? "OK" : ServerText("Missing", "Отсутствует")));
+            report.Add("Server: " + (Directory.Exists(Path.Combine(root, "Server")) ? "OK" : ServerText("Missing", "Отсутствует")));
+            using var storage = new global::Android.OS.StatFs(root);
+            report.Add(ServerText("Free storage: ", "Свободно: ") + $"{storage.AvailableBytes / 1073741824.0:F1} GiB");
+            var phasePath = Path.Combine(files, "mobile-launch-phase");
+            if (File.Exists(phasePath))
+            {
+                var phase = File.ReadLines(phasePath).FirstOrDefault();
+                if (phase is "client_missing" or "preparing_server" or "server_prepared" or "setup_failed" or "host_started")
+                    report.Add(ServerText("Last recorded stage: ", "Последний этап: ") + phase);
+            }
+            report.Add(ServerText("Recovery requested: ", "Режим восстановления: ") +
+                (File.Exists(Path.Combine(files, "mobile-recovery-next")) ? ServerText("Yes", "Да") : ServerText("No", "Нет")));
+            MobileDiagnosticsReport.Text = string.Join("\n", report);
+        }
+        catch (Exception ex)
+        {
+            MobileDiagnosticsReport.Text = ServerText("Diagnostics unavailable: ", "Диагностика недоступна: ") + ex.GetType().Name;
+        }
+#endif
+    }
+
+    private void OnRecoveryClicked(object? sender, RoutedEventArgs args)
+    {
+#if ANDROID
+        try
+        {
+            var path = Path.Combine(global::Android.App.Application.Context.FilesDir!.AbsolutePath, "mobile-recovery-next");
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+                MobileDiagnosticsStatus.Text = ServerText("Recovery request cancelled.", "Запрос восстановления отменён.");
+            }
+            else
+            {
+                File.WriteAllText(path, "1");
+                MobileDiagnosticsStatus.Text = ServerText("Recovery requested. Start the game normally.", "Настройки применятся при следующем обычном запуске.");
+            }
+            RefreshDiagnosticsReport();
+        }
+        catch (Exception ex) { MobileDiagnosticsStatus.Text = ex.GetType().Name; }
+#endif
+    }
+
+    private async void OnCopyDiagnosticsClicked(object? sender, RoutedEventArgs args)
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null) return;
+            await clipboard.SetTextAsync(MobileDiagnosticsReport.Text ?? "");
+            MobileDiagnosticsStatus.Text = ServerText("Report copied.", "Отчёт скопирован.");
+        }
+        catch (Exception ex) { MobileDiagnosticsStatus.Text = ex.GetType().Name; }
+    }
+}

@@ -160,6 +160,7 @@ SPDX-License-Identifier: GPL-3.0-only
                      TextTrimming="CharacterEllipsis" />
           <TextBlock x:Name="PhoneDeviceStorage" FontSize="11" Classes="muted"
                      TextTrimming="CharacterEllipsis" />
+          <Button x:Name="MobileDiagnosticsButton" Click="OnOpenDiagnosticsClicked" MinHeight="40" />
         </StackPanel>
 
         <Border x:Name="SidebarAccountCard"
@@ -286,6 +287,26 @@ SPDX-License-Identifier: GPL-3.0-only
             <Button x:Name="ServerRemoveButton" Click="OnRemoveServerClicked" MinHeight="40" Margin="0,0,8,4"/>
           </WrapPanel>
           <TextBlock x:Name="ServerBookmarksStatus" TextWrapping="Wrap" Classes="muted"/>
+          <Button x:Name="ServerDiagnosticsButton" Click="OnOpenDiagnosticsClicked" MinHeight="40"/>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+  </Border>
+
+  <Border x:Name="MobileDiagnosticsOverlay" IsVisible="False" ZIndex="850" Background="#B0000000">
+    <Border HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="650"
+            Margin="12" Padding="14" CornerRadius="16" Background="{DynamicResource SurfaceBrush}">
+      <ScrollViewer MaxHeight="310">
+        <StackPanel Spacing="8">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock x:Name="MobileDiagnosticsTitle" FontSize="20" FontWeight="SemiBold"/>
+            <Button x:Name="MobileDiagnosticsClose" Grid.Column="1" Click="OnCloseDiagnosticsClicked"/>
+          </Grid>
+          <TextBlock x:Name="MobileDiagnosticsReport" TextWrapping="Wrap"/>
+          <TextBlock x:Name="MobileDiagnosticsHint" TextWrapping="Wrap" Classes="muted"/>
+          <Button x:Name="MobileRecoveryButton" Click="OnRecoveryClicked" MinHeight="44"/>
+          <Button x:Name="MobileReportCopyButton" Click="OnCopyDiagnosticsClicked" MinHeight="44"/>
+          <TextBlock x:Name="MobileDiagnosticsStatus" TextWrapping="Wrap" Classes="muted"/>
         </StackPanel>
       </ScrollViewer>
     </Border>

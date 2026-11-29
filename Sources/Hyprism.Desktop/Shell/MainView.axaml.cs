@@ -67,6 +67,7 @@ public sealed partial class MainView : UserControl
         RefreshPhoneDeviceInfo();
         PhoneServersNav.IsVisible = true;
         InitializeServerBookmarksLabels();
+        InitializeDiagnosticsLabels();
 
         StartupBrandLogo.Source = new Avalonia.Media.Imaging.Bitmap(
             Avalonia.Platform.AssetLoader.Open(new Uri("avares://Hyprism.Desktop/Assets/Brands/hytale-logo.png")));
@@ -314,6 +315,12 @@ public sealed partial class MainView : UserControl
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && MobileDiagnosticsOverlay.IsVisible)
+        {
+            MobileDiagnosticsOverlay.IsVisible = false;
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && ServerBookmarksOverlay.IsVisible)
         {
             ServerBookmarksOverlay.IsVisible = false;

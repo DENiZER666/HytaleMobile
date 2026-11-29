@@ -60,6 +60,10 @@ public class HytaleActivity extends SDLActivity {
         setEnv("HYPRISM_FRAME_LIMIT", !batterySaver && limit > 0 ? Integer.toString(limit) : null);
         super.onCreate(savedInstanceState);
         running = true;
+        try {
+            java.nio.file.Files.write(new File(getFilesDir(), "mobile-launch-phase").toPath(),
+                ("host_started\n" + System.currentTimeMillis()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException e) { Log.w("HytaleHost", "Could not record launch stage", e); }
         clearLeftoverPregeneration();
         // Draw under the camera cutout instead of leaving a black bar.
         getWindow().getAttributes().layoutInDisplayCutoutMode =

@@ -95,6 +95,14 @@ final class GameSettings {
         prefs(c).edit().remove("cameraSensitivity").remove("stickDeadzone").remove("invertCameraY").apply();
     }
 
+    static void applyRecoveryProfile(Context c) {
+        // Only phone preferences; do not remove game files, worlds, profiles or mods.
+        if (!prefs(c).edit().putInt("renderHeight", 360).putInt("frameLimit", 30)
+            .putBoolean("batterySaver", false).putBoolean("halfTextures", true)
+            .putBoolean("pregenerate", false).commit())
+            throw new IllegalStateException("Could not save recovery settings");
+    }
+
     static void setRenderHeight(Context c, int height) {
         prefs(c).edit().putInt("renderHeight", height).apply();
     }
