@@ -51,13 +51,29 @@ public sealed partial class MainView
     private void OnOpenServersClicked(object? sender, RoutedEventArgs args)
     {
         InitializeServerBookmarksLabels();
+        _serverDnsCancellation?.Cancel();
+        _serverDnsCancellation = null;
+        ServerCheckButton.IsEnabled = true;
         ServerBookmarksStatus.Text = "";
         ResetServerEditor();
         try
         {
-            _serverBookmarks = File.Exists(ServersFile)
-                ? JsonSerializer.Deserialize<List<ServerBookmark>>(File.ReadAllText(ServersFile)) ?? []
-                : [];
+            _serverBookmarks = [];
+            if (File.Exists(ServersFile))
+            {
+                if (new FileInfo(ServersFile).Length > 1024 * 1024)
+                    throw new InvalidDataException("Bookmark file exceeds size limit");
+                var saved = JsonSerializer.Deserialize<List<ServerBookmark>>(File.ReadAllText(ServersFile)) ?? [];
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var item in saved)
+                {
+                    if (item is null || !TryServerAddress(item.Address ?? "", out var normalized, out _) ||
+                        !seen.Add(normalized)) continue;
+                    var name = new string((item.Name ?? "").Where(c => !char.IsControl(c)).Take(80).ToArray()).Trim();
+                    _serverBookmarks.Add(item with { Address = normalized, Name = name.Length == 0 ? normalized : name });
+                    if (_serverBookmarks.Count >= 500) break;
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -71,6 +87,8 @@ public sealed partial class MainView
     private void OnCloseServersClicked(object? sender, RoutedEventArgs args)
     {
         _serverDnsCancellation?.Cancel();
+        _serverDnsCancellation = null;
+        ServerCheckButton.IsEnabled = true;
         ServerBookmarksOverlay.IsVisible = false;
     }
 
@@ -107,52 +125,13 @@ public sealed partial class MainView
     }
 
     private static bool TryServerAddress(string value, out string address, out string host)
-    {
-        address = value.Trim();
-        host = "";
-        if (address.Length == 0 || address.Length > 260 ||
-            address.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) || address.Contains('/') || address.Contains('@') ||
-            address.Contains('?') || address.Contains('#') || address.Contains('\\'))
-            return false;
-        if (IPAddress.TryParse(address, out var ip))
-        {
-            host = ip.ToString();
-            return true;
-        }
-        string port = "";
-        if (address.StartsWith("[", StringComparison.Ordinal))
-        {
-            var end = address.IndexOf(']');
-            if (end < 0) return false;
-            host = address[1..end];
-            if (!IPAddress.TryParse(host, out _)) return false;
-            if (end + 1 < address.Length)
-            {
-                if (address[end + 1] != ':') return false;
-                port = address[(end + 2)..];
-                if (port.Length == 0) return false;
-            }
-        }
-        else
-        {
-            var colon = address.LastIndexOf(':');
-            host = colon < 0 ? address : address[..colon];
-            if (colon >= 0)
-            {
-                port = address[(colon + 1)..];
-                if (port.Length == 0) return false;
-            }
-            if (Uri.CheckHostName(host) == UriHostNameType.Unknown) return false;
-        }
-        return host.Length > 0 && (port.Length == 0 ||
-            int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n is >= 1 and <= 65535);
-    }
+        => Hyprism.Core.Infrastructure.GameServerAddress.TryParse(value, out address, out host);
 
     private void SaveServerBookmarks(List<ServerBookmark> next)
     {
         var file = ServersFile;
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var temp = file + ".tmp";
+        var temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             File.WriteAllText(temp, JsonSerializer.Serialize(next));
@@ -181,7 +160,12 @@ public sealed partial class MainView
         }
         try
         {
-            var name = (ServerNameInput.Text ?? "").Trim();
+            var name = new string((ServerNameInput.Text ?? "").Where(c => !char.IsControl(c)).Take(80).ToArray()).Trim();
+            if (_editingAddress is null && _serverBookmarks.Count >= 500)
+            {
+                ServerBookmarksStatus.Text = ServerText("Bookmark limit reached.", "Достигнут лимит сохранённых серверов.");
+                return;
+            }
             var previous = _serverBookmarks.FirstOrDefault(x => x.Address == _editingAddress);
             var bookmark = new ServerBookmark(name.Length == 0 ? address : name, address, previous?.LastCopied);
             SaveServerBookmarks(previous is null ? [.. _serverBookmarks, bookmark] :
@@ -248,13 +232,16 @@ public sealed partial class MainView
         _serverDnsCancellation = timeout;
         ServerCheckButton.IsEnabled = false;
         ServerBookmarksStatus.Text = ServerText("Resolving address…", "Проверка адреса…");
-        var network = GetNetworkSummary();
+        string network = "";
         var watch = Stopwatch.StartNew();
+        bool IsCurrent() => ReferenceEquals(_serverDnsCancellation, timeout) && ServerBookmarksOverlay.IsVisible;
         try
         {
+            network = GetNetworkSummary();
             var literal = IPAddress.TryParse(host, out var ip);
             var addresses = literal ? new[] { ip! } : await Dns.GetHostAddressesAsync(host, timeout.Token);
             watch.Stop();
+            if (!IsCurrent()) return;
             var family = string.Join(" / ", addresses.Select(a => a.AddressFamily == AddressFamily.InterNetwork ? "IPv4" : "IPv6").Distinct());
             ServerBookmarksStatus.Text = item.Address + "\n" + network + "\n" +
                 (addresses.Length == 0 ? ServerText("No DNS address.", "DNS не вернул адрес.") :
@@ -266,14 +253,17 @@ public sealed partial class MainView
         }
         catch (OperationCanceledException)
         {
+            if (!IsCurrent()) return;
             ServerBookmarksStatus.Text = network + "\n" + ServerText("DNS check timed out or was cancelled.", "Время проверки DNS истекло или проверка отменена.");
         }
         catch (SocketException ex)
         {
+            if (!IsCurrent()) return;
             ServerBookmarksStatus.Text = network + "\n" + ServerText("DNS lookup failed: ", "Ошибка DNS: ") + ex.SocketErrorCode;
         }
         catch (Exception ex)
         {
+            if (!IsCurrent()) return;
             ServerBookmarksStatus.Text = ServerText("Network check failed: ", "Ошибка проверки сети: ") + ex.GetType().Name;
         }
         finally
