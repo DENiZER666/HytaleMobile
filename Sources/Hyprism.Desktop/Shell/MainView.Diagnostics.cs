@@ -65,9 +65,32 @@ public sealed partial class MainView
             var phasePath = Path.Combine(files, "mobile-launch-phase");
             if (File.Exists(phasePath))
             {
-                var phase = File.ReadLines(phasePath).FirstOrDefault();
-                if (phase is "client_missing" or "preparing_server" or "server_prepared" or "setup_failed" or "host_started" or "device_incompatible" or "storage_unavailable")
+                var phaseLines = File.ReadLines(phasePath).Take(2).ToArray();
+                var phase = phaseLines.FirstOrDefault();
+                if (phase is "client_missing" or "preparing_server" or "server_prepared" or "setup_failed" or "host_started" or "device_incompatible" or "storage_unavailable" or "host_requested" or "host_request_failed" or "host_initializing")
+                {
                     report.Add(ServerText("Last recorded stage: ", "Последний этап: ") + phase);
+                    if (phaseLines.Length == 2 && long.TryParse(phaseLines[1], out var stamp) && stamp is > 0 and < 253402300800000L)
+                        report.Add("Stage time: " + DateTimeOffset.FromUnixTimeMilliseconds(stamp).ToLocalTime().ToString("g"));
+                }
+            }
+            if (global::Android.OS.Build.VERSION.SdkInt >= global::Android.OS.BuildVersionCodes.R)
+            {
+                try
+                {
+                    var manager = context.GetSystemService(global::Android.Content.Context.ActivityService) as global::Android.App.ActivityManager;
+                    var gameProcess = context.PackageName + ":game";
+                    var exits = manager?.GetHistoricalProcessExitReasons(context.PackageName, 0, 24);
+                    var last = exits?.Where(x => x.ProcessName == gameProcess).OrderByDescending(x => x.Timestamp).FirstOrDefault();
+                    if (last is not null)
+                    {
+                        report.Add(ServerText("Last game process exit (may be from an earlier launch): ", "Последнее завершение игрового процесса (может относиться к предыдущему запуску): ") +
+                            last.Reason + " / " + (int)last.Reason + " / status " + last.Status);
+                        report.Add("Exit time: " + DateTimeOffset.FromUnixTimeMilliseconds(last.Timestamp).ToLocalTime().ToString("g"));
+                    }
+                    else report.Add(ServerText("No recorded game process exit.", "Нет записи о завершении игрового процесса."));
+                }
+                catch (Exception ex) { report.Add("Exit history unavailable: " + ex.GetType().Name); }
             }
             report.Add(ServerText("Recovery requested: ", "Режим восстановления: ") +
                 (File.Exists(Path.Combine(files, "mobile-recovery-next")) ? ServerText("Yes", "Да") : ServerText("No", "Нет")));

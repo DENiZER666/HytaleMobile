@@ -35,8 +35,35 @@ internal sealed class AndroidGameHost : IExternalGameHost
         var target = new DirectoryInfo(gameDirectory).ResolveLinkTarget(returnFinalTarget: true)?.FullName;
         intent.PutExtra(GameDirectoryExtra, target ?? gameDirectory);
         intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop);
-        context.StartActivity(intent);
+        RecordLaunchPhase("host_requested");
+        try
+        {
+            context.StartActivity(intent);
+        }
+        catch
+        {
+            RecordLaunchPhase("host_request_failed");
+            throw;
+        }
         return Task.CompletedTask;
+    }
+
+    private static void RecordLaunchPhase(string phase)
+    {
+        try
+        {
+            var files = global::Android.App.Application.Context.FilesDir?.AbsolutePath;
+            if (files is null) return;
+            var path = Path.Combine(files, "mobile-launch-phase");
+            var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, phase + "\n" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                File.Move(temporary, path, overwrite: true);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+        }
+        catch (Exception ex) { Logger.Warning("Android", "Launch phase unavailable: " + ex.GetType().Name); }
     }
 
     /// <summary>

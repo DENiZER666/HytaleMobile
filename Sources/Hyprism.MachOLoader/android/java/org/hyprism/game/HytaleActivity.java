@@ -82,13 +82,11 @@ public class HytaleActivity extends SDLActivity {
         setEnv("HYPRISM_SWAP_INTERVAL", null);
         int limit = GameSettings.frameLimit(this);
         setEnv("HYPRISM_FRAME_LIMIT", !batterySaver && limit > 0 ? Integer.toString(limit) : null);
+        recordLaunchPhase("host_initializing");
         clearLeftoverPregeneration();
         super.onCreate(savedInstanceState);
         running = true;
-        try {
-            java.nio.file.Files.write(new File(getFilesDir(), "mobile-launch-phase").toPath(),
-                ("host_started\n" + System.currentTimeMillis()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        } catch (IOException e) { Log.w("HytaleHost", "Could not record launch stage", e); }
+        recordLaunchPhase("host_started");
         // Draw under the camera cutout instead of leaving a black bar.
         getWindow().getAttributes().layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -109,6 +107,15 @@ public class HytaleActivity extends SDLActivity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         gamepad.setOnOpenSettings(settingsPanel::show);
         createPerformanceHud();
+    }
+
+    private void recordLaunchPhase(String phase) {
+        try {
+            PregenerateActivity.atomicWrite(new File(getFilesDir(), "mobile-launch-phase"),
+                phase + "\n" + System.currentTimeMillis());
+        } catch (Exception e) {
+            Log.w("HytaleHost", "Could not record launch stage", e);
+        }
     }
 
     private void createPerformanceHud() {
