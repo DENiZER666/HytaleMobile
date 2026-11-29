@@ -1,0 +1,111 @@
+# Copyright (C) 2026 Hyprism Launcher
+# SPDX-License-Identifier: GPL-3.0-only
+name: Android APK (ARM64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-android.yml'
+      - 'Sources/Hyprism.Android/**'
+      - 'Sources/Hyprism.MachOLoader/**'
+      - 'Sources/Hyprism.Core/**'
+      - 'Sources/Hyprism.Desktop/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: '2'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Save JDK 25 path
+        run: echo "JDK25_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: Sources/Hyprism.MachOLoader/pwrapply/go.mod
+          cache-dependency-path: Sources/Hyprism.MachOLoader/pwrapply/go.sum
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libarchive-tools zip unzip curl pkg-config clang perl binutils
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+      - name: Android SDK and NDK
+        run: |
+          sdkmanager --install "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          dotnet workload install android
+      - name: Prepare APK signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/debug.keystore"
+          else
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=HytaleMobile Test,O=Development,C=US"
+            echo "::warning::Temporary test signing key. To install future builds over this build, configure a persistent ANDROID_DEBUG_KEYSTORE_BASE64 secret."
+          fi
+      - name: Build native client libraries
+        working-directory: Sources/Hyprism.MachOLoader
+        run: |
+          ./deps.sh
+          ./build.sh
+          test -s out/libmain.so
+      - name: Build local world server runtime
+        working-directory: Sources/Hyprism.MachOLoader
+        run: |
+          server/build-natives.sh
+          server/fetch-jdk.sh "$JDK25_HOME"
+      - name: Assemble game host
+        working-directory: Sources/Hyprism.MachOLoader
+        run: |
+          android/build-bundle.sh
+          test -s out/bundle/classes.jar
+          test -s out/bundle/assets/runtime.zip
+      - name: Build launcher APK
+        run: |
+          dotnet publish Sources/Hyprism.Android/Hyprism.Android.csproj -c Release -p:AndroidSdkDirectory="$ANDROID_HOME" -p:JavaSdkDirectory="$JAVA_HOME"
+      - name: Verify and package APK
+        run: |
+          mkdir -p dist
+          apk="$(find Sources/Hyprism.Android/bin/Release -type f -name '*-Signed.apk' -print -quit)"
+          test -n "$apk"
+          cp "$apk" dist/HytaleMobile-ARM64.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs dist/HytaleMobile-ARM64.apk
+          unzip -tq dist/HytaleMobile-ARM64.apk
+          unzip -Z1 dist/HytaleMobile-ARM64.apk | grep -Fx 'lib/arm64-v8a/libmain.so'
+          unzip -Z1 dist/HytaleMobile-ARM64.apk | grep -Fx 'assets/runtime.zip'
+          (cd dist && sha256sum HytaleMobile-ARM64.apk > SHA256SUMS.txt)
+          git rev-parse HEAD > dist/SOURCE_COMMIT.txt
+          cp LICENSE THIRD_PARTY_NOTICES.md dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HytaleMobile-ARM64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
