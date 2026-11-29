@@ -23,7 +23,8 @@ public sealed class FilePicker(Func<TopLevel?> topLevelProvider) : IFilePicker
 
     private static readonly FilePickerFileType ModFileType = new("Hytale mod")
     {
-        Patterns = ["*.jar", "*.zip"]
+        Patterns = ["*.jar", "*.zip"],
+        MimeTypes = ["application/zip", "application/java-archive", "application/x-java-archive", "application/octet-stream"]
     };
 
     private static readonly FilePickerFileType InstanceArchiveFileType = new("Hyprism instance archive")
@@ -77,10 +78,14 @@ public sealed class FilePicker(Func<TopLevel?> topLevelProvider) : IFilePicker
         {
             var files = await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "Select mod files",
+                Title = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ru"
+                    ? "Выберите файлы модов" : "Select mod files",
                 AllowMultiple = true,
                 FileTypeFilter = [ModFileType]
             });
+
+            if (OperatingSystem.IsAndroid())
+                return await StageMobileModFilesAsync(files);
 
             return files
                 .Select(file => file.TryGetLocalPath())
@@ -90,6 +95,66 @@ public sealed class FilePicker(Func<TopLevel?> topLevelProvider) : IFilePicker
         });
 
         return result ?? [];
+    }
+
+    private static string MobileModStagingRoot =>
+        Path.Combine(Path.GetTempPath(), "hyprism-mod-import");
+
+    private static async Task<string[]> StageMobileModFilesAsync(IReadOnlyList<IStorageFile> files)
+    {
+        var paths = new List<string>();
+        try
+        {
+            foreach (var file in files)
+            {
+                var name = Path.GetFileName(file.Name);
+                if (string.IsNullOrWhiteSpace(name) ||
+                    !(name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) ||
+                      name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var directory = Path.Combine(MobileModStagingRoot, Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(directory);
+                var destination = Path.Combine(directory, name);
+                paths.Add(destination);
+                await using var source = await file.OpenReadAsync();
+                await using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write,
+                    FileShare.None, 81920, FileOptions.Asynchronous);
+                await source.CopyToAsync(output);
+            }
+            return paths.ToArray();
+        }
+        catch
+        {
+            ReleaseMobileModFiles(paths);
+            throw;
+        }
+        finally
+        {
+            foreach (var file in files)
+                file.Dispose();
+        }
+    }
+
+    internal static void ReleaseMobileModFiles(IEnumerable<string> paths)
+    {
+        if (!OperatingSystem.IsAndroid())
+            return;
+        foreach (var path in paths)
+        {
+            try
+            {
+                var directory = Path.GetDirectoryName(Path.GetFullPath(path));
+                if (directory is not null &&
+                    string.Equals(Path.GetDirectoryName(directory), Path.GetFullPath(MobileModStagingRoot), StringComparison.Ordinal) &&
+                    Guid.TryParseExact(Path.GetFileName(directory), "N", out _))
+                    Directory.Delete(directory, recursive: true);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning("Files", $"Could not remove temporary mod file: {ex.Message}");
+            }
+        }
     }
 
     /// <inheritdoc/>

@@ -1682,7 +1682,14 @@ public sealed partial class InstancesViewModel : ObservableObject, IDisposable
             return;
 
         var files = await _filePicker.BrowseModFilesAsync();
-        await ImportModFilesAsync(files);
+        try
+        {
+            await ImportModFilesAsync(files);
+        }
+        finally
+        {
+            Hyprism.Desktop.Platform.FilePicker.ReleaseMobileModFiles(files);
+        }
     }
 
     public async Task ImportModFilesAsync(IReadOnlyList<string>? filePaths)
@@ -1712,6 +1719,8 @@ public sealed partial class InstancesViewModel : ObservableObject, IDisposable
             {
                 if (await Task.Run(() => _modManager.InstallLocalModFile(sourcePath, instancePath)))
                     imported = true;
+                else
+                    InstanceContentError = _localizer["instances.mods.installFailed"] + ": " + Path.GetFileName(sourcePath);
             }
             catch (Exception ex)
             {
@@ -3616,7 +3625,8 @@ public sealed partial class InstancesViewModel : ObservableObject, IDisposable
         _visibleInstalledMods.ReplaceRange(InstalledMods.Where(mod =>
             string.IsNullOrWhiteSpace(query) ||
             mod.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-            mod.Author.Contains(query, StringComparison.CurrentCultureIgnoreCase)));
+            mod.Author.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+            mod.Version.Contains(query, StringComparison.CurrentCultureIgnoreCase)));
 
         NotifyInstanceContentCollectionsChanged();
     }
