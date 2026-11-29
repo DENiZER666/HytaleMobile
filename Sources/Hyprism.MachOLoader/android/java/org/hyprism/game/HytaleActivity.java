@@ -34,13 +34,22 @@ public class HytaleActivity extends SDLActivity {
     private android.widget.TextView performanceHud;
     private final Runnable hudTick = this::updatePerformanceHud;
     private PowerManager thermalManager;
-    private boolean thermalCapped, foreground;
+    private boolean thermalCapped, foreground, deviceReported;
     private static native int nativeFrameTime10();
     private final android.os.Handler performanceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable thermalTick = new Runnable() {
         @Override public void run() {
             if (!foreground || !running) return;
             refreshThermalLimit();
+            if (!deviceReported) {
+                try {
+                    String renderer = GameSettingsPanel.nativeRenderer();
+                    if (renderer != null && !renderer.isEmpty()) {
+                        DeviceCompatibility.saveReport(HytaleActivity.this, renderer);
+                        deviceReported = true;
+                    }
+                } catch (UnsatisfiedLinkError ignored) { }
+            }
             performanceHandler.postDelayed(this, 10000);
         }
     };
@@ -73,13 +82,13 @@ public class HytaleActivity extends SDLActivity {
         setEnv("HYPRISM_SWAP_INTERVAL", null);
         int limit = GameSettings.frameLimit(this);
         setEnv("HYPRISM_FRAME_LIMIT", !batterySaver && limit > 0 ? Integer.toString(limit) : null);
+        clearLeftoverPregeneration();
         super.onCreate(savedInstanceState);
         running = true;
         try {
             java.nio.file.Files.write(new File(getFilesDir(), "mobile-launch-phase").toPath(),
                 ("host_started\n" + System.currentTimeMillis()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException e) { Log.w("HytaleHost", "Could not record launch stage", e); }
-        clearLeftoverPregeneration();
         // Draw under the camera cutout instead of leaving a black bar.
         getWindow().getAttributes().layoutInDisplayCutoutMode =
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;

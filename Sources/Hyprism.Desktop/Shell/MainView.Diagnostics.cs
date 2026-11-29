@@ -50,6 +50,10 @@ public sealed partial class MainView
                 $"HytaleMobile · {(global::Android.OS.Build.Model)} · Android {(global::Android.OS.Build.VERSION.Release)}",
                 ServerText("Default instance file checks (existence only):", "Проверка файлов стандартного профиля (только наличие):")
             };
+            var deviceReport = Path.Combine(files, "mobile-device-report.txt");
+            if (File.Exists(deviceReport) && new FileInfo(deviceReport).Length <= 4096)
+                report.Add(File.ReadAllText(deviceReport));
+            report.Add(ServerText("Native game minimum: Android 11 / ARM64 / GLES 3.2", "Требования ядра: Android 11 / ARM64 / GLES 3.2"));
             foreach (var name in new[] { "Client/Hytale.app/Contents/MacOS/HytaleClient", "Assets.zip" })
                 report.Add(name + ": " + (File.Exists(Path.Combine(root, name)) ? "OK" : ServerText("Missing", "Отсутствует")));
             report.Add("Server: " + (Directory.Exists(Path.Combine(root, "Server")) ? "OK" : ServerText("Missing", "Отсутствует")));
@@ -62,7 +66,7 @@ public sealed partial class MainView
             if (File.Exists(phasePath))
             {
                 var phase = File.ReadLines(phasePath).FirstOrDefault();
-                if (phase is "client_missing" or "preparing_server" or "server_prepared" or "setup_failed" or "host_started")
+                if (phase is "client_missing" or "preparing_server" or "server_prepared" or "setup_failed" or "host_started" or "device_incompatible" or "storage_unavailable")
                     report.Add(ServerText("Last recorded stage: ", "Последний этап: ") + phase);
             }
             report.Add(ServerText("Recovery requested: ", "Режим восстановления: ") +

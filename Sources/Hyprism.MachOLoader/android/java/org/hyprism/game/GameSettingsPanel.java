@@ -50,7 +50,7 @@ final class GameSettingsPanel extends FrameLayout {
     private final TextView[] shadowChips = new TextView[GameSettings.SHADOW_DIVISORS.length];
     private final TextView[] frameChips = new TextView[GameSettings.FRAME_LIMITS.length];
     static native int nativeFps10();
-    private static native String nativeRenderer();
+    static native String nativeRenderer();
     private final Runnable updateDiagnostics = new Runnable() {
         @Override public void run() {
             if (isOpen()) {
@@ -418,9 +418,10 @@ final class GameSettingsPanel extends FrameLayout {
         ActivityManager.MemoryInfo info = memoryInfo();
         long mib = info.totalMem / (1024L * 1024L);
         int thermal = thermalStatus();
-        if (info.lowMemory || (mib > 0 && mib < 4500) || thermal >= 3)
+        long available = info.availMem / (1024L * 1024L);
+        if (info.lowMemory || (available > 0 && available < 1500) || (mib > 0 && mib < 4500) || thermal >= 3)
             return 0;
-        if (mib == 0 || mib < 7200 || thermal >= 2)
+        if (mib == 0 || mib < 7200 || (available > 0 && available < 2500) || thermal >= 2)
             return 1;
         return 2; // High quality remains a deliberate user choice, not a hardware guarantee.
     }

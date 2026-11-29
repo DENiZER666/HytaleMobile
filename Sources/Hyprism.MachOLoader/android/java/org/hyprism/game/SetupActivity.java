@@ -23,6 +23,7 @@ import android.widget.TextView;
 public class SetupActivity extends Activity {
     private TextView status;
     private java.io.File instanceDirectory;
+    private static final java.util.concurrent.atomic.AtomicBoolean PREPARING = new java.util.concurrent.atomic.AtomicBoolean();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,9 +44,23 @@ public class SetupActivity extends Activity {
         setContentView(layout);
         hideSystemBars();
 
+        String language = getResources().getConfiguration().getLocales().get(0).getLanguage();
+        String incompatible = DeviceCompatibility.check(this, language);
+        if (incompatible != null) {
+            spinner.setVisibility(ProgressBar.GONE);
+            status.setText(incompatible);
+            writePhase("device_incompatible");
+            return;
+        }
         String gameDir = getIntent() != null ? getIntent().getStringExtra(HytaleActivity.GAME_DIR_EXTRA) : null;
         instanceDirectory = gameDir == null ? getExternalFilesDir(null) : new java.io.File(gameDir);
-        if (HytaleActivity.isRunning() || PregenerateActivity.isPreparing()) {
+        if (instanceDirectory == null || !instanceDirectory.isDirectory()) {
+            spinner.setVisibility(ProgressBar.GONE);
+            status.setText(loc("Game folder unavailable.", "Папка игры недоступна.", "Pasta do jogo indisponível."));
+            writePhase("storage_unavailable");
+            return;
+        }
+        if (HytaleActivity.isRunning() || PregenerateActivity.isPreparing() || PREPARING.get()) {
             spinner.setVisibility(ProgressBar.GONE);
             status.setText(loc("Game or world preparation is already active.", "Игра или подготовка мира уже запущена.", "Jogo ou preparação já em execução."));
             return;
@@ -59,9 +74,15 @@ public class SetupActivity extends Activity {
                 "O Hytale ainda não está instalado. Abra o launcher e toque em Instalar."));
             return;
         }
+        if (!PREPARING.compareAndSet(false, true)) {
+            spinner.setVisibility(ProgressBar.GONE);
+            status.setText(loc("Preparation is already active.", "Подготовка уже выполняется.", "Preparação já em execução."));
+            return;
+        }
         Thread worker = new Thread(() -> {
             try {
                 writePhase("preparing_server");
+                DeviceCompatibility.saveReport(this, null);
                 java.io.File recovery = new java.io.File(getFilesDir(), "mobile-recovery-next");
                 if (recovery.isFile()) {
                     GameSettings.applyRecoveryProfile(this);
@@ -72,13 +93,18 @@ public class SetupActivity extends Activity {
                 writePhase("server_prepared");
                 java.io.File world = worldToPregenerate();
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (world != null)
-                        pregenerate(world);
-                    else
-                        startGame();
+                    try {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (world != null)
+                            pregenerate(world);
+                        else
+                            startGame();
+                    } finally {
+                        PREPARING.set(false);
+                    }
                 });
             } catch (Exception e) {
+                PREPARING.set(false);
                 writePhase("setup_failed");
                 Log.e("HytaleSetup", "setup failed", e);
                 runOnUiThread(() -> {
@@ -88,7 +114,13 @@ public class SetupActivity extends Activity {
                 });
             }
         }, "HytaleSetup");
-        worker.start();
+        try { worker.start(); }
+        catch (RuntimeException e) {
+            PREPARING.set(false);
+            writePhase("setup_failed");
+            spinner.setVisibility(ProgressBar.GONE);
+            status.setText(loc("Could not start preparation.", "Не удалось запустить подготовку.", "Não foi possível iniciar a preparação."));
+        }
     }
 
     /** The height the 3D view is drawn at comes from the in-game panel (0: the game's own render scale). */
@@ -210,6 +242,12 @@ public class SetupActivity extends Activity {
     }
 
     private void hideSystemBars() {
+        if (android.os.Build.VERSION.SDK_INT < 30) {
+            getWindow().getDecorView().setSystemUiVisibility(
+                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            return;
+        }
         getWindow().setDecorFitsSystemWindows(false);
         WindowInsetsController controller = getWindow().getInsetsController();
         if (controller == null)

@@ -26,6 +26,7 @@ internal sealed class AndroidGameHost : IExternalGameHost
 
     public Task LaunchAsync(IReadOnlyList<string> arguments, string gameDirectory, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var context = global::Android.App.Application.Context;
         var intent = new Intent(Intent.ActionMain);
         intent.SetComponent(new ComponentName(context.PackageName!, SetupActivity));
