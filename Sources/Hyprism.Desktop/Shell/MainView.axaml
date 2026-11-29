@@ -280,12 +280,16 @@ SPDX-License-Identifier: GPL-3.0-only
             <TextBox x:Name="ServerAddressInput" Grid.Column="1" MaxLength="260"/>
           </Grid>
           <Button x:Name="ServerAddButton" Click="OnAddServerClicked" HorizontalAlignment="Stretch" MinHeight="42"/>
+          <Button x:Name="ServerCancelEditButton" Click="OnCancelServerEditClicked" IsVisible="False" MinHeight="40"/>
           <ListBox x:Name="ServerBookmarkList" MinHeight="44" MaxHeight="110"/>
           <WrapPanel Orientation="Horizontal">
             <Button x:Name="ServerCopyButton" Click="OnCopyServerClicked" MinHeight="40" Margin="0,0,8,4"/>
             <Button x:Name="ServerCheckButton" Click="OnCheckServerClicked" MinHeight="40" Margin="0,0,8,4"/>
+            <Button x:Name="ServerEditButton" Click="OnEditServerClicked" MinHeight="40" Margin="0,0,8,4"/>
             <Button x:Name="ServerRemoveButton" Click="OnRemoveServerClicked" MinHeight="40" Margin="0,0,8,4"/>
           </WrapPanel>
+          <TextBlock x:Name="ServerRecentLabel" Classes="muted" TextWrapping="Wrap"/>
+          <TextBlock x:Name="ServerRecentList" TextWrapping="Wrap"/>
           <TextBlock x:Name="ServerBookmarksStatus" TextWrapping="Wrap" Classes="muted"/>
           <Button x:Name="ServerDiagnosticsButton" Click="OnOpenDiagnosticsClicked" MinHeight="40"/>
         </StackPanel>
