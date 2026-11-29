@@ -306,6 +306,9 @@ SPDX-License-Identifier: GPL-3.0-only
           <TextBlock x:Name="MobileDiagnosticsHint" TextWrapping="Wrap" Classes="muted"/>
           <Button x:Name="MobileRecoveryButton" Click="OnRecoveryClicked" MinHeight="44"/>
           <Button x:Name="MobileArchiveCheckButton" Click="OnCheckGameArchiveClicked" MinHeight="44"/>
+          <Button x:Name="MobileUpdateCheckButton" Click="OnCheckMobileUpdateClicked" MinHeight="44"/>
+          <TextBlock x:Name="MobileUpdateStatus" TextWrapping="Wrap" Classes="muted"/>
+          <Button x:Name="MobileUpdateDownloadButton" Click="OnDownloadMobileUpdateClicked" IsEnabled="False" MinHeight="44"/>
           <Button x:Name="MobileReportCopyButton" Click="OnCopyDiagnosticsClicked" MinHeight="44"/>
           <TextBlock x:Name="MobileDiagnosticsStatus" TextWrapping="Wrap" Classes="muted"/>
         </StackPanel>

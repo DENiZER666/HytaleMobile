@@ -31,3 +31,7 @@ Without the secret the workflow generates a temporary key. Builds signed with di
 5. Check diagnostics and test recovery without deleting saves.
 
 The APK contains no proprietary game files. These steps do not guarantee compatibility with a particular handset or Hytale version.
+
+## Launcher update channel
+
+The workflow also emits mobile-update.json. After a successful build signed with the persistent key and device testing, a maintainer can publish a normal GitHub Release containing the matching HytaleMobile-ARM64.apk and mobile-update.json from that same artifact. The launcher reads the latest non-prerelease release, downloads to private cache, verifies the byte count, SHA-256, package name, newer version code and matching signing certificates, then offers APK export. Android's package installer performs its own final signature check and requires user confirmation. No automatic release publishing or silent installation is enabled. Do not publish temporary-key builds as updates.

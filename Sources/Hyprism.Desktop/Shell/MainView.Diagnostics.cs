@@ -17,6 +17,8 @@ public sealed partial class MainView
         MobileDiagnosticsClose.Content = ServerText("Close", "Закрыть");
         MobileRecoveryButton.Content = ServerText("Use recovery settings on next launch", "Безопасные настройки при следующем запуске");
         MobileArchiveCheckButton.Content = ServerText("Check game archive", "Проверить игровой архив");
+        MobileUpdateCheckButton.Content = ServerText("Check for launcher updates", "Проверить обновления лаунчера");
+        MobileUpdateDownloadButton.Content = ServerText("Download and verify APK", "Скачать и проверить APK");
         MobileReportCopyButton.Content = ServerText("Copy diagnostic report", "Копировать отчёт");
         MobileDiagnosticsHint.Text = ServerText(
             "Recovery sets 360p, 30 FPS, original textures and shadows and disables world pre-generation. Worlds, mods and account data are not deleted. This is not a repair of the game client.",
