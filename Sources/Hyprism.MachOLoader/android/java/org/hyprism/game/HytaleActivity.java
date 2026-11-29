@@ -34,6 +34,8 @@ public class HytaleActivity extends SDLActivity {
     private android.widget.TextView performanceHud;
     private final Runnable hudTick = this::updatePerformanceHud;
     private PowerManager thermalManager;
+    private boolean thermalCapped;
+    private static native void nativeThermalFrameCap(int fps);
     private PowerManager.OnThermalStatusChangedListener thermalListener;
     private static volatile boolean running;
 
@@ -58,6 +60,7 @@ public class HytaleActivity extends SDLActivity {
         batterySaver = GameSettings.batterySaver(this);
         setEnv("HYPRISM_TEXTURE_HALF", GameSettings.halfTextures(this) ? "1" : null);
         setEnv("HYPRISM_SHADOW_DIV", Integer.toString(GameSettings.shadowDivisor(this)));
+        setEnv("HYPRISM_SERVER_AOT", GameSettings.lowMemoryMode(this) ? "0" : null);
         setEnv("HYPRISM_SWAP_INTERVAL", null);
         int limit = GameSettings.frameLimit(this);
         setEnv("HYPRISM_FRAME_LIMIT", !batterySaver && limit > 0 ? Integer.toString(limit) : null);
@@ -197,11 +200,26 @@ public class HytaleActivity extends SDLActivity {
         thermalManager = power;
         thermalListener = status -> {
             Log.i("HytaleHost", "thermal status " + status);
-            if (status >= PowerManager.THERMAL_STATUS_SEVERE)
-                Toast.makeText(this, "The phone is hot and slowing down. Let it cool for a moment.",
-                    Toast.LENGTH_SHORT).show();
+            applyThermalLimit(status);
         };
         power.addThermalStatusListener(getMainExecutor(), thermalListener);
+        refreshThermalLimit();
+    }
+
+    void refreshThermalLimit() {
+        if (android.os.Build.VERSION.SDK_INT >= 29 && thermalManager != null)
+            applyThermalLimit(thermalManager.getCurrentThermalStatus());
+    }
+
+    private void applyThermalLimit(int status) {
+        boolean next = GameSettings.thermalLimit(this) &&
+            (status >= PowerManager.THERMAL_STATUS_SEVERE || (thermalCapped && status > PowerManager.THERMAL_STATUS_LIGHT));
+        try { nativeThermalFrameCap(next ? 30 : 0); }
+        catch (UnsatisfiedLinkError ignored) { return; }
+        if (next && !thermalCapped) {
+            Toast.makeText(this, "Thermal limit: 30 FPS maximum", Toast.LENGTH_SHORT).show();
+        }
+        thermalCapped = next;
     }
 
     /**

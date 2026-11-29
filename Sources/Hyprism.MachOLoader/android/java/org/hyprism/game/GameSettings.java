@@ -18,7 +18,7 @@ final class GameSettings {
     static final int[] FRAME_LIMITS = { 0, 30, 45, 60, 90, 120 };
     static final int[] SHADOW_DIVISORS = { 1, 2, 4 };
     private static int startedHeight = -1, startedFrameLimit, startedShadowDivisor;
-    private static boolean startedBattery, startedHalf;
+    private static boolean startedBattery, startedHalf, startedLowMemory;
 
     private GameSettings() {
     }
@@ -66,6 +66,11 @@ final class GameSettings {
             .putInt("renderHeight", 360).putInt("frameLimit", 30)
             .putBoolean("batterySaver", false).apply();
     }
+
+    static boolean lowMemoryMode(Context c) { return prefs(c).getBoolean("lowMemoryMode", false); }
+    static void setLowMemoryMode(Context c, boolean on) { prefs(c).edit().putBoolean("lowMemoryMode", on).apply(); }
+    static boolean thermalLimit(Context c) { return prefs(c).getBoolean("thermalLimit", true); }
+    static void setThermalLimit(Context c, boolean on) { prefs(c).edit().putBoolean("thermalLimit", on).apply(); }
 
     static boolean batterySaver(Context c) {
         return prefs(c).getBoolean("batterySaver", false);
@@ -161,6 +166,7 @@ final class GameSettings {
         startedHeight = renderHeight(c);
         startedFrameLimit = frameLimit(c);
         startedShadowDivisor = shadowDivisor(c);
+        startedLowMemory = lowMemoryMode(c);
         startedBattery = batterySaver(c);
         startedHalf = halfTextures(c);
     }
@@ -169,6 +175,6 @@ final class GameSettings {
         return startedHeight >= 0
             && (renderHeight(c) != startedHeight || batterySaver(c) != startedBattery
                 || halfTextures(c) != startedHalf || frameLimit(c) != startedFrameLimit
-                || shadowDivisor(c) != startedShadowDivisor);
+                || shadowDivisor(c) != startedShadowDivisor || lowMemoryMode(c) != startedLowMemory);
     }
 }

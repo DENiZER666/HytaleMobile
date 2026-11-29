@@ -266,7 +266,7 @@ static SDL_FunctionPointer w_GL_GetProcAddress(const char *proc)
 void gl_tune_frame(void);
 
 #ifdef HYPRISM_MACHO_LIBRARY
-static atomic_int g_frame_fps10, g_gpu_ready;
+static atomic_int g_frame_fps10, g_gpu_ready, g_thermal_cap;
 static atomic_llong g_fps_updated_ns;
 static char g_gpu[160];
 
@@ -304,6 +304,11 @@ static void capture_renderer(void)
     }
 }
 
+JNIEXPORT void JNICALL Java_org_hyprism_game_HytaleActivity_nativeThermalFrameCap(JNIEnv *env, jclass cls, jint fps)
+{
+    atomic_store(&g_thermal_cap, fps == 30 ? 30 : 0);
+}
+
 static void limit_frame_rate(void)
 {
     static int limit = -1;
@@ -313,9 +318,11 @@ static void limit_frame_rate(void)
         limit = value ? atoi(value) : 0;
         if (limit < 30 || limit > 120) limit = 0;
     }
-    if (!limit) return;
+    int thermal = atomic_load(&g_thermal_cap);
+    int effective = thermal && (!limit || thermal < limit) ? thermal : limit;
+    if (!effective) { previous_ns = 0; return; }
     long long now = monotonic_ns();
-    long long target = previous_ns + 1000000000LL / limit;
+    long long target = previous_ns + 1000000000LL / effective;
     if (previous_ns && target > now) {
         long long delay = target - now;
         struct timespec wait = { delay / 1000000000LL, delay % 1000000000LL };
