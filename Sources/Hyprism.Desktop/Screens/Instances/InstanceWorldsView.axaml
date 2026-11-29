@@ -12,7 +12,6 @@ SPDX-License-Identifier: GPL-3.0-only
              x:DataType="instances:InstancesViewModel">
   <UserControl.Styles>
     <Style Selector="UserControl.compactWorlds Grid.worldCardGrid">
-      <Setter Property="ColumnDefinitions" Value="64,*,Auto"/>
       <Setter Property="ColumnSpacing" Value="8"/>
     </Style>
     <Style Selector="UserControl.compactWorlds Border.instanceWorldPreview">
@@ -53,7 +52,7 @@ SPDX-License-Identifier: GPL-3.0-only
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="instances:InstanceWorldItemViewModel">
               <Border Classes="instanceModRow catalog">
-                <Grid Classes="worldCardGrid" ColumnDefinitions="100,*,Auto" ColumnSpacing="12">
+                <Grid Classes="worldCardGrid" ColumnDefinitions="72,*,Auto" ColumnSpacing="12">
                   <Border Classes="instanceModIcon instanceWorldPreview" ClipToBounds="True">
                     <Panel>
                       <Image Source="{Binding Preview}" Stretch="UniformToFill"

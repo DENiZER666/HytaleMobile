@@ -42,6 +42,33 @@ public class ModManagerFileOperationsTests : IDisposable
     }
 
     [Fact]
+    public async Task LocalImport_RejectsInvalidArchiveAndRetainsExistingFile()
+    {
+        await WriteInstalledModAsync("existing", "existing.jar");
+        var source = Path.Combine(_tempDir, "existing.jar");
+        await File.WriteAllTextAsync(source, "invalid archive");
+        Assert.False(await _manager.InstallLocalModFile(source, _instancePath));
+        Assert.Equal("not a real jar", await File.ReadAllTextAsync(Path.Combine(_modsPath, "existing.jar")));
+    }
+
+    [Fact]
+    public async Task LocalImport_ValidArchiveBacksUpReplacedFile()
+    {
+        await WriteInstalledModAsync("existing", "existing.jar");
+        var source = Path.Combine(_tempDir, "existing.jar");
+        using (var zip = ZipFile.Open(source, ZipArchiveMode.Create))
+        {
+            using var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open());
+            await writer.WriteAsync("""{"Group":"Example","Name":"Local","Version":"1.0"}""");
+        }
+        Assert.True(await _manager.InstallLocalModFile(source, _instancePath));
+        var backup = Assert.Single(Directory.GetFiles(Path.Combine(_instancePath, "UserData", "ModBackups")));
+        Assert.Equal("not a real jar", await File.ReadAllTextAsync(backup));
+        var installed = Assert.Single(_manager.GetInstanceInstalledMods(_instancePath));
+        Assert.Equal("Example:Local", installed.ManifestId);
+    }
+
+    [Fact]
     public async Task SetModEnabledAsync_DisablesAndReEnablesTheModFile()
     {
         await WriteInstalledModAsync("example-mod", "example-mod-1.0.jar");

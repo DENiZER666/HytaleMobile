@@ -1064,7 +1064,13 @@ public partial class ModManager : IModManager
             var manifestPath = LauncherJsonFile.GetPath(modsPath, "Manifest.json", "manifest.json");
 
             var json = JsonSerializer.Serialize(mods, JsonDefaults.Indented);
-            await File.WriteAllTextAsync(manifestPath, json);
+            var temp = manifestPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await File.WriteAllTextAsync(temp, json);
+                File.Move(temp, manifestPath, true);
+            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
         }
         finally
         {
@@ -1325,37 +1331,8 @@ public partial class ModManager : IModManager
     {
         try
         {
-            if (!File.Exists(sourcePath))
-            {
-                Logger.Warning("ModManager", $"Source mod file not found: {sourcePath}");
-                return false;
-            }
-
-            var modsPath = Path.Combine(instancePath, "UserData", "Mods");
-            EnsureModsDirectory(modsPath);
-
-            var fileName = Path.GetFileName(sourcePath);
-            var destPath = Path.Combine(modsPath, fileName);
-
-            File.Copy(sourcePath, destPath, true);
-
-            var mods = GetInstanceInstalledMods(instancePath);
-
-            mods.RemoveAll(m => m.FileName == fileName);
-
-            mods.Add(new InstalledMod
-            {
-                Id = $"local-{Guid.NewGuid():N}",
-                Name = Path.GetFileNameWithoutExtension(fileName),
-                FileName = fileName,
-                Enabled = true,
-                Version = "local",
-                Author = "Local file"
-            });
-
-            await SaveInstanceModsAsync(instancePath, mods);
-            Logger.Success("ModManager", $"Installed local mod: {fileName}");
-            return true;
+            if (!File.Exists(sourcePath)) return false;
+            return await InstallCheckedLocalModAsync(sourcePath, Path.GetFileName(sourcePath), instancePath);
         }
         catch (Exception ex)
         {
@@ -1367,37 +1344,143 @@ public partial class ModManager : IModManager
     /// <inheritdoc/>
     public async Task<bool> InstallModFromBase64(string fileName, string base64Content, string instancePath)
     {
+        string? temporary = null;
         try
         {
-            var modsPath = Path.Combine(instancePath, "UserData", "Mods");
-            EnsureModsDirectory(modsPath);
-
-            var destPath = Path.Combine(modsPath, fileName);
-            var bytes = Convert.FromBase64String(base64Content);
-            await File.WriteAllBytesAsync(destPath, bytes);
-
-            var mods = GetInstanceInstalledMods(instancePath);
-            mods.RemoveAll(m => m.FileName == fileName);
-
-            mods.Add(new InstalledMod
-            {
-                Id = $"local-{Guid.NewGuid():N}",
-                Name = Path.GetFileNameWithoutExtension(fileName),
-                FileName = fileName,
-                Enabled = true,
-                Version = "local",
-                Author = "Imported file"
-            });
-
-            await SaveInstanceModsAsync(instancePath, mods);
-            Logger.Success("ModManager", $"Installed mod from base64: {fileName}");
-            return true;
+            if (!IsLocalModFileName(fileName) || base64Content.Length > 96 * 1024 * 1024)
+                return false;
+            temporary = Path.Combine(Path.GetTempPath(), "hyprism-local-mod-" + Guid.NewGuid().ToString("N"));
+            await File.WriteAllBytesAsync(temporary, Convert.FromBase64String(base64Content));
+            return await InstallCheckedLocalModAsync(temporary, fileName, instancePath);
         }
         catch (Exception ex)
         {
             Logger.Error("ModManager", $"Install mod from base64 failed: {ex.Message}");
             return false;
         }
+        finally
+        {
+            if (temporary is not null && File.Exists(temporary)) File.Delete(temporary);
+        }
+    }
+
+    private static bool IsLocalModFileName(string name)
+        => !string.IsNullOrWhiteSpace(name) && name == Path.GetFileName(name) &&
+           !name.Any(c => char.IsControl(c) || c is '/' or '\\' or ':') &&
+           name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 &&
+           (name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".zip.disabled", StringComparison.OrdinalIgnoreCase));
+
+    private static void ValidateLocalModArchive(string file)
+    {
+        const long maxExpanded = 16L * 1024 * 1024 * 1024;
+        using var archive = System.IO.Compression.ZipFile.OpenRead(file);
+        if (archive.Entries.Count is 0 or > 200000)
+            throw new InvalidDataException("Invalid mod archive entry count.");
+        long expanded = 0;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in archive.Entries)
+        {
+            var name = entry.FullName.Replace('\\', '/').TrimEnd('/');
+            if (name.Length == 0 || name.Split('/').Any(p =>
+                p.Length == 0 || p is "." or ".." || p.Contains(':') || p.Any(char.IsControl)) ||
+                !names.Add(name))
+                throw new InvalidDataException("Unsafe or duplicate archive entry.");
+            var type = ((uint)entry.ExternalAttributes >> 16) & 0xF000;
+            if (type is not (0 or 0x8000 or 0x4000))
+                throw new InvalidDataException("Archive contains a link or special file.");
+            if (entry.Length < 0 || entry.Length > maxExpanded - expanded)
+                throw new InvalidDataException("Expanded mod archive is too large.");
+            expanded += entry.Length;
+        }
+        // Check every entry is readable before the existing mod is touched.
+        var buffer = new byte[65536];
+        foreach (var entry in archive.Entries)
+        {
+            using var input = entry.Open();
+            long length = 0;
+            int n;
+            while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                if (n > entry.Length - length) throw new InvalidDataException("Invalid entry size.");
+                length += n;
+            }
+            if (length != entry.Length) throw new InvalidDataException("Incomplete mod archive entry.");
+        }
+    }
+
+    private async Task<bool> InstallCheckedLocalModAsync(string sourcePath, string fileName, string instancePath)
+    {
+        if (!IsLocalModFileName(fileName)) return false;
+        var userData = Path.Combine(instancePath, "UserData");
+        var modsPath = Path.Combine(userData, "Mods");
+        EnsureModsDirectory(modsPath);
+        if ((File.GetAttributes(userData) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(modsPath) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Linked mod directories are not supported.");
+
+        var stage = Path.Combine(userData, ".mod-import-" + Guid.NewGuid().ToString("N"));
+        var dest = Path.Combine(modsPath, fileName);
+        Directory.CreateDirectory(stage);
+        var staged = Path.Combine(stage, fileName);
+        string? backup = null;
+        bool moved = false;
+        try
+        {
+            File.Copy(sourcePath, staged, false);
+            ValidateLocalModArchive(staged);
+            var manifest = HytaleModManifestReader.Read(staged);
+            var mods = GetInstanceInstalledMods(instancePath);
+            var previous = mods.FirstOrDefault(mod => string.Equals(mod.FileName, fileName, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(manifest?.ManifestId) && mods.Any(mod =>
+                mod != previous && string.Equals(mod.ManifestId, manifest.ManifestId, StringComparison.OrdinalIgnoreCase)))
+                throw new IOException("Another file already has this mod manifest ID.");
+
+            // Keep replaced files outside Mods, where the game cannot load them.
+            if (File.Exists(dest))
+            {
+                if ((File.GetAttributes(dest) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Existing mod is a symbolic link.");
+                var backupDir = Path.Combine(userData, "ModBackups");
+                Directory.CreateDirectory(backupDir);
+                if ((File.GetAttributes(backupDir) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Mod backup directory is a symbolic link.");
+                backup = Path.Combine(backupDir, Guid.NewGuid().ToString("N") + "-" + fileName);
+                File.Copy(dest, backup, false);
+            }
+            var disabled = fileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
+            File.Move(staged, dest, overwrite: backup is not null);
+            moved = true;
+            mods.RemoveAll(mod => string.Equals(mod.FileName, fileName, StringComparison.OrdinalIgnoreCase));
+            mods.Add(new InstalledMod
+            {
+                Id = previous?.Id ?? $"local-{Guid.NewGuid():N}",
+                Name = Path.GetFileNameWithoutExtension(disabled ? fileName[..^9] : fileName),
+                FileName = fileName,
+                Enabled = !disabled,
+                DisabledOriginalExtension = disabled ? Path.GetExtension(fileName[..^9]) : "",
+                Version = string.IsNullOrWhiteSpace(manifest?.Version) ? "local" : manifest.Version,
+                Author = "Local file",
+                ManifestId = manifest?.ManifestId ?? "",
+                ManifestDependencies = manifest?.Dependencies ?? [],
+                ManifestOptionalDependencies = manifest?.OptionalDependencies ?? []
+            });
+            await SaveInstanceModsAsync(instancePath, mods);
+            Logger.Success("ModManager", $"Installed local mod: {fileName}");
+            return true;
+        }
+        catch
+        {
+            if (moved)
+            {
+                if (backup is not null) File.Copy(backup, dest, true);
+                else File.Delete(dest);
+            }
+            throw;
+        }
+        finally { Directory.Delete(stage, true); }
     }
 
     /// <inheritdoc/>
@@ -1446,7 +1529,7 @@ public partial class ModManager : IModManager
                 if (extension is ".jar" or ".zip")
                     mod.DisabledOriginalExtension = extension;
                 var disabledName = $"{Path.GetFileNameWithoutExtension(fileName)}.disabled";
-                File.Move(currentPath, Path.Combine(modsPath, disabledName), true);
+                File.Move(currentPath, Path.Combine(modsPath, disabledName), false);
                 mod.FileName = disabledName;
                 mod.Enabled = false;
             }
@@ -1465,7 +1548,7 @@ public partial class ModManager : IModManager
                         ? ""
                         : ".jar");
                 var enabledName = string.IsNullOrEmpty(restoreExtension) ? stem : $"{stem}{restoreExtension}";
-                File.Move(currentPath, Path.Combine(modsPath, enabledName), true);
+                File.Move(currentPath, Path.Combine(modsPath, enabledName), false);
                 mod.FileName = enabledName;
                 mod.Enabled = true;
                 mod.DisabledOriginalExtension = "";

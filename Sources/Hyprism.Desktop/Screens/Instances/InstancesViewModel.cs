@@ -1694,7 +1694,8 @@ public sealed partial class InstancesViewModel : ObservableObject, IDisposable
 
     public async Task ImportModFilesAsync(IReadOnlyList<string>? filePaths)
     {
-        if (_modManager is null || _managedInstance?.IsInstalled != true)
+        if (_modManager is null || _managedInstance is not { IsInstalled: true } instance ||
+            IsGameRunning || IsManagedInstanceRunning || IsInstanceBusy(instance.Id))
             return;
 
         var paths = (filePaths ?? [])
@@ -1707,12 +1708,15 @@ public sealed partial class InstancesViewModel : ObservableObject, IDisposable
         if (paths.Count == 0)
             return;
 
-        var instancePath = _instances.GetInstancePathById(_managedInstance.Id);
+        var instancePath = _instances.GetInstancePathById(instance.Id);
         if (string.IsNullOrWhiteSpace(instancePath))
             return;
 
         InstanceContentError = string.Empty;
         var imported = false;
+        BeginInstanceActivity(instance.Id);
+        try
+        {
         foreach (var sourcePath in paths)
         {
             try
@@ -1728,8 +1732,10 @@ public sealed partial class InstancesViewModel : ObservableObject, IDisposable
             }
         }
 
-        if (imported)
+        if (imported && _managedInstance?.Id == instance.Id)
             await LoadInstalledModsAsync();
+        }
+        finally { EndInstanceActivity(instance.Id); }
     }
 
     [RelayCommand]
