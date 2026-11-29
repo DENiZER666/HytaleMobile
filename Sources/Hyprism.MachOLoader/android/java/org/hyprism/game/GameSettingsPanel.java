@@ -59,9 +59,9 @@ final class GameSettingsPanel extends FrameLayout {
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("Configurações do celular", 20, TEXT, true);
+        TextView title = text(loc("Configurações do celular", "Настройки телефона"), 20, TEXT, true);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button close = button("Fechar", false);
+        Button close = button(loc("Fechar", "Закрыть"), false);
         close.setOnClickListener(v -> hide());
         header.addView(close);
         card.addView(header);
@@ -71,7 +71,7 @@ final class GameSettingsPanel extends FrameLayout {
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
         for (int i = 0; i < chips.length; i++) {
             int height = GameSettings.RESOLUTIONS[i];
-            TextView chip = text(height == 0 ? "Jogo" : height + "p", 14, TEXT, true);
+            TextView chip = text(height == 0 ? loc("Jogo", "Как в игре") : height + "p", 14, TEXT, true);
             chip.setGravity(Gravity.CENTER);
             chip.setPadding(dp(10), dp(8), dp(10), dp(8));
             chip.setOnClickListener(v -> {
@@ -84,30 +84,30 @@ final class GameSettingsPanel extends FrameLayout {
             chipRow.addView(chip, cp);
             chips[i] = chip;
         }
-        row("Resolução do 3D",
-            "Desenha o mundo nessa altura e estica para a tela; a interface continua nítida. Menor é mais leve, bom para celulares fracos. \"Jogo\" usa a escala do próprio jogo.",
+        row(loc("Resolução do 3D", "Разрешение 3D"),
+            loc("Desenha o mundo nessa altura e estica para a tela; a interface continua nítida. Menor é mais leve, bom para celulares fracos. \"Jogo\" usa a escala do próprio jogo.", "Меньшее разрешение снижает нагрузку на графику, интерфейс остаётся чётким. «Как в игре» использует настройки самой игры."),
             chipRow, true);
 
-        row("Modo bateria",
-            "Joga a uns 45 FPS (30 se a tela não tiver esse modo) em vez de 60: esquenta e gasta menos bateria.",
+        row(loc("Modo bateria", "Экономия батареи"),
+            loc("Joga a uns 45 FPS (30 se a tela não tiver esse modo) em vez de 60: esquenta e gasta menos bateria.", "Около 45 FPS (или 30, если экран не поддерживает этот режим) вместо 60. Меньше нагрев и расход заряда."),
             toggle(GameSettings.batterySaver(activity), on -> {
                 GameSettings.setBatterySaver(activity, on);
                 refreshRestart();
             }), false);
 
-        row("Texturas mais leves",
-            "Carrega as texturas grandes pela metade: menos memória de vídeo, um pouco menos nítido de perto.",
+        row(loc("Texturas mais leves", "Облегчённые текстуры"),
+            loc("Carrega as texturas grandes pela metade: menos memória de vídeo, um pouco menos nítido de perto.", "Уменьшает размер крупных текстур вдвое, снижая расход видеопамяти и детализацию вблизи."),
             toggle(GameSettings.halfTextures(activity), on -> {
                 GameSettings.setHalfTextures(activity, on);
                 refreshRestart();
             }), false);
 
-        row("Pré-gerar mundos novos",
-            "Antes de jogar um mundo novo, gera 1 km em volta de você para explorar depois ficar mais leve. Leva alguns minutos e dá para pular.",
+        row(loc("Pré-gerar mundos novos", "Предгенерация новых миров"),
+            loc("Antes de jogar um mundo novo, gera 1 km em volta de você para explorar depois ficar mais leve. Leva alguns minutos e dá para pular.", "Перед запуском нового мира заранее генерирует область в 1 км вокруг игрока. Это занимает время, процесс можно пропустить."),
             toggle(GameSettings.pregenerate(activity), on -> GameSettings.setPregenerate(activity, on)), false);
 
-        row("Tocar na tela (estilo Bedrock)",
-            "A mira fica no centro da tela. Tocar em qualquer lugar usa ou coloca o item na mira; segurar quebra ou bate; arrastar mexe a câmera. O botão de bater e quebrar some, o de defender continua. O analógico fica no canto inferior esquerdo.",
+        row(loc("Tocar na tela (estilo Bedrock)", "Управление как в Bedrock"),
+            loc("A mira fica no centro da tela. Tocar em qualquer lugar usa ou coloca o item na mira; segurar quebra ou bate; arrastar mexe a câmera. O botão de bater e quebrar some, o de defender continua. O analógico fica no canto inferior esquerdo.", "Прицел в центре экрана. Касание использует или размещает предмет, удержание ломает или атакует, перетаскивание поворачивает камеру. Кнопка защиты остаётся, стик расположен слева внизу."),
             toggle(GameSettings.touchAim(activity), on -> {
                 GameSettings.setTouchAim(activity, on);
                 pad.reloadSettings();
@@ -126,9 +126,9 @@ final class GameSettingsPanel extends FrameLayout {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        row("Tamanho dos controles", "Aumenta ou diminui todos os botões da tela de uma vez.", size, true);
+        row(loc("Tamanho dos controles", "Размер кнопок"), loc("Aumenta ou diminui todos os botões da tela de uma vez.", "Изменяет размер всех экранных кнопок одновременно."), size, true);
 
-        Button edit = button("Posição e opacidade dos controles…", true);
+        Button edit = button(loc("Posição e opacidade dos controles…", "Расположение и прозрачность кнопок…"), true);
         edit.setOnClickListener(v -> {
             hide();
             pad.startEditor();
@@ -138,10 +138,10 @@ final class GameSettingsPanel extends FrameLayout {
         ep.topMargin = dp(14);
         card.addView(edit, ep);
 
-        restartNote = text("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", 13, ACCENT, false);
+        restartNote = text(loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, экономия батареи и текстуры применяются после перезапуска игры."), 13, ACCENT, false);
         restartNote.setPadding(0, dp(14), 0, dp(6));
         card.addView(restartNote);
-        restartButton = button("Reiniciar o jogo agora", true);
+        restartButton = button(loc("Reiniciar o jogo agora", "Перезапустить игру"), true);
         restartButton.setOnClickListener(v -> activity.restartGame());
         card.addView(restartButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -168,8 +168,8 @@ final class GameSettingsPanel extends FrameLayout {
     private void refreshRestart() {
         boolean needed = GameSettings.restartNeeded(activity);
         restartNote.setText(needed
-            ? "Mudou algo que só vale depois de reiniciar o jogo."
-            : "Resolução, modo bateria e texturas valem depois de reiniciar o jogo.");
+            ? loc("Mudou algo que só vale depois de reiniciar o jogo.", "Для применения изменений необходимо перезапустить игру.")
+            : loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, экономия батареи и текстуры применяются после перезапуска игры."));
         restartNote.setTextColor(needed ? ACCENT : HINT);
         restartButton.setVisibility(needed ? VISIBLE : GONE);
     }
@@ -189,7 +189,7 @@ final class GameSettingsPanel extends FrameLayout {
         void changed(boolean on);
     }
 
-    // A button that reads "Ligado" or "Desligado": the framework Switch is nearly invisible on the dark card.
+    // A button that reads loc("Ligado", "Вкл.") or loc("Desligado", "Выкл."): the framework Switch is nearly invisible on the dark card.
     private TextView toggle(boolean on, OnChange change) {
         TextView t = text("", 15, TEXT, true);
         t.setGravity(Gravity.CENTER);
@@ -197,7 +197,7 @@ final class GameSettingsPanel extends FrameLayout {
         t.setPadding(dp(18), dp(10), dp(18), dp(10));
         boolean[] state = { on };
         Runnable paint = () -> {
-            t.setText(state[0] ? "Ligado" : "Desligado");
+            t.setText(state[0] ? loc("Ligado", "Вкл.") : loc("Desligado", "Выкл."));
             t.setTextColor(state[0] ? 0xFF141409 : TEXT);
             t.setBackground(round(state[0] ? ACCENT : CHIP, dp(10)));
         };
@@ -265,6 +265,11 @@ final class GameSettingsPanel extends FrameLayout {
         d.setColor(color);
         d.setCornerRadius(radius);
         return d;
+    }
+
+    private String loc(String portuguese, String russian) {
+        String language = activity.getResources().getConfiguration().getLocales().get(0).getLanguage();
+        return "ru".equals(language) ? russian : portuguese;
     }
 
     private int dp(int v) {
