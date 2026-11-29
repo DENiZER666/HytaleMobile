@@ -151,7 +151,7 @@ public sealed class DownloadService : Service
             .SetOnlyAlertOnce(true)
             .SetOngoing(true)
             .SetVisibility(NotificationVisibility.Private)
-            .SetProgress(100, Math.Clamp(progress?.Progress ?? 0, 0, 100), count != 1 || progress is null);
+            .SetProgress(100, (int)Math.Clamp(progress?.Progress ?? 0, 0, 100), count != 1 || progress is null);
         return builder.Build();
     }
 
