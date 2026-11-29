@@ -14,7 +14,10 @@ public sealed partial class InstanceOverviewView : UserControl
     {
         InitializeComponent();
         if (OperatingSystem.IsAndroid())
+        {
             ApplyMobileOverview();
+            SizeChanged += (_, args) => AdaptMobileOverview(args.NewSize.Width);
+        }
     }
 
     private void ApplyMobileOverview()
@@ -29,6 +32,18 @@ public sealed partial class InstanceOverviewView : UserControl
         CompactInstancePrimaryAction.MinWidth = 144;
         WideInstancePrimaryAction.MinHeight = 44;
         WideInstancePrimaryAction.MinWidth = 144;
+    }
+
+    private void AdaptMobileOverview(double width)
+    {
+        if (width <= 0) return;
+        var narrow = width < 480;
+        InstanceHubContent.Margin = new Thickness(narrow ? 8 : 14, 8, narrow ? 8 : 14, 12);
+        InstanceHubContent.Spacing = narrow ? 8 : 12;
+        InstanceSummaryPanel.Spacing = narrow ? 6 : 10;
+        OverviewGameIcon.Width = OverviewGameIcon.Height = narrow ? 56 : 76;
+        OverviewGameTitle.FontSize = narrow ? 18 : 22;
+        CompactInstancePrimaryAction.MinWidth = WideInstancePrimaryAction.MinWidth = narrow ? 108 : 144;
     }
 
     public Grid HubScreen => InstanceHubScreen;

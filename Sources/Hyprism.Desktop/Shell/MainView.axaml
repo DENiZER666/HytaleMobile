@@ -91,7 +91,8 @@ SPDX-License-Identifier: GPL-3.0-only
           </Border>
         </StackPanel>
 
-        <StackPanel x:Name="PrimaryNavigation" Grid.Row="1" Spacing="2">
+        <ScrollViewer x:Name="NavigationScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="PrimaryNavigation" Spacing="2">
           <Button x:Name="InstancesNavButton"
                   Classes="nav"
                   Classes.selected="{Binding IsInstances}"
@@ -150,7 +151,14 @@ SPDX-License-Identifier: GPL-3.0-only
               <TextBlock x:Name="PhoneServersNavLabel" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+          <Button x:Name="MobileDiagnosticsButton" Classes="nav" IsVisible="False" Click="OnOpenDiagnosticsClicked">
+            <StackPanel Orientation="Horizontal" Spacing="14">
+              <Path Width="21" Height="21" Classes="navIconOutline" Stretch="Uniform" Data="{StaticResource SettingsIcon}" />
+              <TextBlock x:Name="MobileDiagnosticsNavLabel" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </Button>
         </StackPanel>
+        </ScrollViewer>
 
         <StackPanel x:Name="PhoneDevicePanel" Grid.Row="2" IsVisible="False"
                     Margin="6,8,6,2" Spacing="4">
@@ -160,7 +168,6 @@ SPDX-License-Identifier: GPL-3.0-only
                      TextTrimming="CharacterEllipsis" />
           <TextBlock x:Name="PhoneDeviceStorage" FontSize="11" Classes="muted"
                      TextTrimming="CharacterEllipsis" />
-          <Button x:Name="MobileDiagnosticsButton" Click="OnOpenDiagnosticsClicked" MinHeight="40" />
         </StackPanel>
 
         <Border x:Name="SidebarAccountCard"
@@ -268,12 +275,13 @@ SPDX-License-Identifier: GPL-3.0-only
   <Border x:Name="ServerBookmarksOverlay" IsVisible="False" ZIndex="800" Background="#B0000000">
     <Border HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="620"
             Margin="12" Padding="14" CornerRadius="16" Background="{DynamicResource SurfaceBrush}">
-      <ScrollViewer MaxHeight="310" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="8">
+      <Grid x:Name="ServerDialogContent" RowDefinitions="Auto,*" RowSpacing="10" MaxHeight="310">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock x:Name="ServerBookmarksTitle" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
-            <Button x:Name="ServerCloseButton" Grid.Column="1" Click="OnCloseServersClicked" MinHeight="40" />
+            <Button x:Name="ServerCloseButton" Grid.Column="1" Click="OnCloseServersClicked" MinHeight="44" />
           </Grid>
+          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8">
           <TextBlock x:Name="ServerBookmarksHint" TextWrapping="Wrap" Classes="muted" />
           <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
             <TextBox x:Name="ServerNameInput" MaxLength="80"/>
@@ -291,22 +299,26 @@ SPDX-License-Identifier: GPL-3.0-only
           <TextBlock x:Name="ServerRecentLabel" Classes="muted" TextWrapping="Wrap"/>
           <TextBlock x:Name="ServerRecentList" TextWrapping="Wrap"/>
           <TextBlock x:Name="ServerBookmarksStatus" TextWrapping="Wrap" Classes="muted"/>
-          <Button x:Name="ServerDiagnosticsButton" Click="OnOpenDiagnosticsClicked" MinHeight="40"/>
-        </StackPanel>
-      </ScrollViewer>
+          <Button x:Name="ServerDiagnosticsButton" Click="OnOpenDiagnosticsClicked" MinHeight="44"/>
+          </StackPanel>
+          </ScrollViewer>
+      </Grid>
     </Border>
   </Border>
 
   <Border x:Name="MobileDiagnosticsOverlay" IsVisible="False" ZIndex="850" Background="#B0000000">
     <Border HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="650"
             Margin="12" Padding="14" CornerRadius="16" Background="{DynamicResource SurfaceBrush}">
-      <ScrollViewer MaxHeight="310">
-        <StackPanel Spacing="8">
+      <Grid x:Name="DiagnosticsDialogContent" RowDefinitions="Auto,*" RowSpacing="10" MaxHeight="310">
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock x:Name="MobileDiagnosticsTitle" FontSize="20" FontWeight="SemiBold"/>
-            <Button x:Name="MobileDiagnosticsClose" Grid.Column="1" Click="OnCloseDiagnosticsClicked"/>
+            <Button x:Name="MobileDiagnosticsClose" Grid.Column="1" Click="OnCloseDiagnosticsClicked" MinHeight="44"/>
           </Grid>
-          <TextBlock x:Name="MobileDiagnosticsReport" TextWrapping="Wrap"/>
+          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="8">
+          <Border Background="{DynamicResource SegmentedTrackBrush}" Padding="10" CornerRadius="10">
+            <TextBlock x:Name="MobileDiagnosticsReport" TextWrapping="Wrap"/>
+          </Border>
           <TextBlock x:Name="MobileDiagnosticsHint" TextWrapping="Wrap" Classes="muted"/>
           <Button x:Name="MobileRecoveryButton" Click="OnRecoveryClicked" MinHeight="44"/>
           <Button x:Name="MobileArchiveCheckButton" Click="OnCheckGameArchiveClicked" MinHeight="44"/>
@@ -315,8 +327,9 @@ SPDX-License-Identifier: GPL-3.0-only
           <Button x:Name="MobileUpdateDownloadButton" Click="OnDownloadMobileUpdateClicked" IsEnabled="False" MinHeight="44"/>
           <Button x:Name="MobileReportCopyButton" Click="OnCopyDiagnosticsClicked" MinHeight="44"/>
           <TextBlock x:Name="MobileDiagnosticsStatus" TextWrapping="Wrap" Classes="muted"/>
-        </StackPanel>
-      </ScrollViewer>
+          </StackPanel>
+          </ScrollViewer>
+      </Grid>
     </Border>
   </Border>
 

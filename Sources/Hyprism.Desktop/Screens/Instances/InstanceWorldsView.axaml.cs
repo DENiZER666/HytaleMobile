@@ -15,6 +15,11 @@ public sealed partial class InstanceWorldsView : UserControl
     {
         InitializeComponent();
         DataContextChanged += (_, _) => CloseOptionsMenu();
+        if (OperatingSystem.IsAndroid())
+        {
+            Classes.Set("compactWorlds", true);
+            SizeChanged += (_, args) => Classes.Set("compactWorlds", args.NewSize.Width < 620);
+        }
     }
 
     public bool CloseOptionsMenu()

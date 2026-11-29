@@ -10,6 +10,16 @@ SPDX-License-Identifier: GPL-3.0-only
              x:Class="Hyprism.Desktop.Screens.Instances.InstanceWorldsView"
              x:Name="InstanceWorldsRoot"
              x:DataType="instances:InstancesViewModel">
+  <UserControl.Styles>
+    <Style Selector="UserControl.compactWorlds Grid.worldCardGrid">
+      <Setter Property="ColumnDefinitions" Value="64,*,Auto"/>
+      <Setter Property="ColumnSpacing" Value="8"/>
+    </Style>
+    <Style Selector="UserControl.compactWorlds Border.instanceWorldPreview">
+      <Setter Property="Width" Value="64"/>
+      <Setter Property="Height" Value="48"/>
+    </Style>
+  </UserControl.Styles>
   <Grid IsVisible="{Binding IsDisplayedInstanceWorldsSection}"
         MaxWidth="{x:Static instances:InstanceModsView.ModCatalogContentMaxWidth}"
         HorizontalAlignment="Stretch">
@@ -43,7 +53,7 @@ SPDX-License-Identifier: GPL-3.0-only
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="instances:InstanceWorldItemViewModel">
               <Border Classes="instanceModRow catalog">
-                <Grid ColumnDefinitions="100,*,Auto" ColumnSpacing="12">
+                <Grid Classes="worldCardGrid" ColumnDefinitions="100,*,Auto" ColumnSpacing="12">
                   <Border Classes="instanceModIcon instanceWorldPreview" ClipToBounds="True">
                     <Panel>
                       <Image Source="{Binding Preview}" Stretch="UniformToFill"
@@ -66,7 +76,7 @@ SPDX-License-Identifier: GPL-3.0-only
                     </WrapPanel>
                   </StackPanel>
                   <Button Grid.Column="2" Classes="managerCompactActionPart menu standalone worldOptions"
-                          VerticalAlignment="Center" Click="OnWorldOptionsClicked"
+                          MinWidth="44" MinHeight="44" VerticalAlignment="Center" Click="OnWorldOptionsClicked"
                           AutomationProperties.Name="{Binding Name}">
                     <PathIcon Classes="managerCompactActionMenuIcon" Data="{StaticResource MoreVerticalIcon}" />
                   </Button>

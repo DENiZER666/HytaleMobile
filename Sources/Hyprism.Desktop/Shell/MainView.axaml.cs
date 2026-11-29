@@ -66,6 +66,7 @@ public sealed partial class MainView : UserControl
         SizeChanged += (_, args) => AdaptPhoneShell(args.NewSize.Width, args.NewSize.Height);
         RefreshPhoneDeviceInfo();
         PhoneServersNav.IsVisible = true;
+        MobileDiagnosticsButton.IsVisible = true;
         InitializeServerBookmarksLabels();
         InitializeDiagnosticsLabels();
 
@@ -79,9 +80,15 @@ public sealed partial class MainView : UserControl
     private void AdaptPhoneShell(double width, double height)
     {
         if (width <= 0 || height <= 0) return;
-        ShellContentGrid.ColumnDefinitions[0].Width = new GridLength(width < 720 ? 142 : 166);
+        ShellContentGrid.ColumnDefinitions[0].Width = new GridLength(width < 620 ? 132 : width < 820 ? 150 : 166);
+        ShellContentGrid.Margin = new Thickness(width < 620 ? 5 : 8);
+        ShellContentGrid.ColumnSpacing = width < 620 ? 6 : 10;
         PhoneBrandImage.Height = height < 340 ? 32 : 42;
-        PhoneDevicePanel.IsVisible = height >= 380;
+        PhoneDevicePanel.IsVisible = height >= 440;
+        ServerDialogContent.MaxHeight = Math.Max(100, height - 56);
+        DiagnosticsDialogContent.MaxHeight = Math.Max(100, height - 56);
+        foreach (var button in PrimaryNavigation.Children.OfType<Button>())
+            button.MinHeight = height < 340 ? 38 : 44;
         StartupLoadingContent.MaxWidth = Math.Max(160, Math.Min(540, width - 48));
     }
 

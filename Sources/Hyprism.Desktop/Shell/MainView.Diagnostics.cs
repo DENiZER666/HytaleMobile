@@ -12,8 +12,8 @@ public sealed partial class MainView
 {
     private void InitializeDiagnosticsLabels()
     {
-        MobileDiagnosticsButton.Content = ServerText("Diagnostics", "Диагностика");
-        ServerDiagnosticsButton.Content = MobileDiagnosticsButton.Content;
+        MobileDiagnosticsNavLabel.Text = ServerText("Diagnostics", "Диагностика");
+        ServerDiagnosticsButton.Content = MobileDiagnosticsNavLabel.Text;
         MobileDiagnosticsTitle.Text = ServerText("Launch diagnostics", "Диагностика запуска");
         MobileDiagnosticsClose.Content = ServerText("Close", "Закрыть");
         MobileRecoveryButton.Content = ServerText("Use recovery settings on next launch", "Безопасные настройки при следующем запуске");

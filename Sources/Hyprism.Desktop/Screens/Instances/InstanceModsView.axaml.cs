@@ -28,6 +28,13 @@ public sealed partial class InstanceModsView : UserControl
     public InstanceModsView()
     {
         InitializeComponent();
+        if (OperatingSystem.IsAndroid())
+        {
+            InstalledModsSection.RowSpacing = 6;
+            InstalledModsSearchBox.MinHeight = 44;
+            ModCatalogSearchBox.MinHeight = 44;
+            InstalledModsList.Margin = new Thickness(4, 6, 4, 0);
+        }
         DragDrop.SetAllowDrop(ModsDropZone, true);
         ModsDropZone.AddHandler(DragDrop.DragEnterEvent, OnModFilesDragEntered);
         ModsDropZone.AddHandler(DragDrop.DragLeaveEvent, OnModFilesDragLeft);
