@@ -190,7 +190,8 @@ public static partial class Bootstrapper
                     sp.GetRequiredService<IPatchManager>(),
                     sp.GetRequiredService<IGameLauncher>(),
                     sp.GetRequiredService<HttpClient>(),
-                    sp.GetRequiredService<AppPathConfiguration>()));
+                    sp.GetRequiredService<AppPathConfiguration>(),
+                    sp.GetService<IGameInstallBackground>()));
             services.AddSingleton<IGameInstallationWorkflow>(sp => sp.GetRequiredService<GameInstallationWorkflow>());
 
             services.AddSingleton<GameLaunchCoordinator>();

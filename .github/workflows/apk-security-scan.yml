@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
-      BUILD_RUN: ${{ github.event.workflow_run.id || inputs.build_run || '46296062741' }}
+      BUILD_RUN: ${{ github.event.workflow_run.id || inputs.build_run || '46297087885' }}
     steps:
       - name: Download verified build artifact
         shell: bash
@@ -70,16 +70,7 @@ jobs:
                   raise ValueError('Runtime CRC failure')
           PY
           clamscan --recursive --max-filesize=512M --max-scansize=1G --max-files=50000 --max-recursion=25 --alert-exceeds-max=yes --bytecode-timeout=60000 --log=reports/clamav.log dist/HytaleMobile-ARM64.apk dist/runtime.zip 2>&1 | tee reports/scan-console.log
-          grep -Eq '^Infected files: 0
-      - name: Upload scan evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: APK-security-report
-          path: reports/
-          if-no-files-found: warn
-          retention-days: 30
- reports/clamav.log
+          grep -Eq '^Infected files: 0$' reports/clamav.log
           if grep -Eqi 'bytecode.*(timed out|failed to run|exceeded time limit)|LibClamAV Error|^Total errors: [1-9]' reports/scan-console.log; then
             echo "::error::Scanner did not complete every check; inspect the report."
             exit 1

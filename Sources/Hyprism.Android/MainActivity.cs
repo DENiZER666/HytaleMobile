@@ -21,6 +21,20 @@ namespace Hyprism.Desktop.Android;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
 public sealed class MainActivity : AvaloniaMainActivity
 {
+    internal static volatile bool IsResumed;
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        IsResumed = true;
+    }
+
+    protected override void OnPause()
+    {
+        IsResumed = false;
+        base.OnPause();
+    }
+
     public override void OnWindowFocusChanged(bool hasFocus)
     {
         base.OnWindowFocusChanged(hasFocus);

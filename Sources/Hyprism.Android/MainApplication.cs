@@ -46,6 +46,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         {
             services.AddSingleton<ILocalNodeServiceFactory, UnsupportedLocalNodeServiceFactory>();
             services.AddSingleton<IExternalGameHost, AndroidGameHost>();
+            services.AddSingleton<Hyprism.Core.Game.IGameInstallBackground, AndroidInstallBackground>();
         });
         return base.CustomizeAppBuilder(builder);
     }

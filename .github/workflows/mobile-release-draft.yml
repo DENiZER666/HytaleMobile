@@ -85,14 +85,7 @@ jobs:
           test "$(jq -r .buildRun scan-report/scan-input.json)" = "$RUN_ID"
           test "$(jq -r .sourceCommit scan-report/scan-input.json)" = "$SOURCE_SHA"
           test "$(jq -r .sha256 scan-report/scan-input.json)" = "$digest"
-          grep -Eq '^Infected files: 0
-        shell: bash
-        run: |
-          gh release create "mobile-v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --draft --prerelease \
-            --title "HytaleMobile $VERSION (test)" \
-            --notes "Experimental Android ARM64 build. Review device results and known limitations before publication. Source: $SOURCE_SHA." \
-            dist/HytaleMobile-ARM64.apk dist/mobile-update.json dist/SHA256SUMS.txt dist/APK-SIGNATURE.txt dist/BUILD-INFO.txt dist/SOURCE_COMMIT.txt dist/APK-METADATA.txt dist/APK-PERMISSIONS.txt dist/CLAMAV-REPORT.txt dist/SCAN-INPUT.json dist/LICENSE dist/THIRD_PARTY_NOTICES.md
- scan-report/clamav.log
+          grep -Eq '^Infected files: 0$' scan-report/clamav.log
           test -s scan-report/scan-console.log
           if grep -Eqi 'bytecode.*(timed out|failed to run|exceeded time limit)|LibClamAV Error|^Total errors: [1-9]' scan-report/scan-console.log; then
             echo "::error::Incomplete scanner checks"; exit 1
@@ -105,4 +98,4 @@ jobs:
           gh release create "mobile-v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --draft --prerelease \
             --title "HytaleMobile $VERSION (test)" \
             --notes "Experimental Android ARM64 build. Review device results and known limitations before publication. Source: $SOURCE_SHA." \
-            dist/HytaleMobile-ARM64.apk dist/mobile-update.json dist/SHA256SUMS.txt dist/APK-SIGNATURE.txt dist/BUILD-INFO.txt dist/SOURCE_COMMIT.txt dist/APK-METADATA.txt dist/LICENSE dist/THIRD_PARTY_NOTICES.md
+            dist/HytaleMobile-ARM64.apk dist/mobile-update.json dist/SHA256SUMS.txt dist/APK-SIGNATURE.txt dist/BUILD-INFO.txt dist/SOURCE_COMMIT.txt dist/APK-METADATA.txt dist/APK-PERMISSIONS.txt dist/CLAMAV-REPORT.txt dist/SCAN-INPUT.json dist/LICENSE dist/THIRD_PARTY_NOTICES.md

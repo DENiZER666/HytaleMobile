@@ -39,6 +39,7 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
     private readonly IGameLauncher _gameLauncher;
     private readonly HttpClient _httpClient;
     private readonly string _downloadsCacheDirectory;
+    private readonly IGameInstallBackground? _background;
 
     private readonly Dictionary<string, CancellationTokenSource> _downloadOperations =
         new(StringComparer.OrdinalIgnoreCase);
@@ -58,6 +59,7 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
     /// <param name="gameLauncher">Launcher for the game process</param>
     /// <param name="httpClient">HTTP client for network requests</param>
     /// <param name="appPath">Application path configuration</param>
+    /// <param name="background">Optional platform support for background installs</param>
     public GameInstallationWorkflow(
         IConfigStore configStore,
         IInstanceRepository instances,
@@ -69,7 +71,8 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
         IPatchManager patchManager,
         IGameLauncher gameLauncher,
         HttpClient httpClient,
-        AppPathConfiguration appPath)
+        AppPathConfiguration appPath,
+        IGameInstallBackground? background = null)
     {
         _configStore = configStore;
         _instances = instances;
@@ -81,6 +84,7 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
         _patchManager = patchManager;
         _gameLauncher = gameLauncher;
         _httpClient = httpClient;
+        _background = background;
         GameDownloadCacheMigration.Migrate(appPath.AppDir);
         _downloadsCacheDirectory = LauncherCachePaths.GetGameDownloadsDirectory(appPath.AppDir);
     }
@@ -133,6 +137,7 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
         }
 
         using var operation = _progress.BeginOperation(selectedInstance.Id);
+        IDisposable? backgroundScope = null;
         try
         {
             _progress.ReportDownloadProgress("preparing", 0, "launch.detail.preparing_session", null, 0, 0);
@@ -173,6 +178,7 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
                     cts.Token);
             }
 
+            backgroundScope = _background?.Begin(selectedInstance.Id);
             _progress.ReportDownloadProgress("preparing", 1, "launch.detail.checking_versions", null, 0, 0);
             var versions = await _versions.GetVersionListAsync(branch, cts.Token);
             cts.Token.ThrowIfCancellationRequested();
@@ -292,6 +298,8 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
         }
         finally
         {
+            try { backgroundScope?.Dispose(); }
+            catch (Exception ex) { Logger.Warning("Download", "Background service cleanup: " + ex.GetType().Name); }
             lock (_ctsLock)
             {
                 if (_downloadOperations.TryGetValue(selectedInstance.Id, out var active) &&
@@ -586,6 +594,12 @@ public class GameInstallationWorkflow : IGameInstallationWorkflow
         await EnsureRuntimeDependenciesAsync(ct);
 
         ct.ThrowIfCancellationRequested();
+
+        if (_background is not null && !_background.CanAutoLaunch)
+        {
+            _progress.ReportDownloadProgress("complete", 100, "launch.detail.download_complete", null, 0, 0);
+            return new DownloadProgress { Success = true, Progress = 100 };
+        }
 
         _progress.ReportDownloadProgress("complete", 100, "launch.detail.launching_game", null, 0, 0);
 
