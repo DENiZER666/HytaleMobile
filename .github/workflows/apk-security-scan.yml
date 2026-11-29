@@ -1,0 +1,77 @@
+# Copyright (C) 2026 Hyprism Launcher
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: APK malware scan
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/apk-security-scan.yml']
+  workflow_run:
+    workflows: ['Android APK (ARM64)']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful Android build run ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  scan:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: ${{ github.event.workflow_run.id || inputs.build_run || '46288430996' }}
+    steps:
+      - name: Download verified build artifact
+        shell: bash
+        run: |
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD_RUN" > run.json
+          jq -e '.path == ".github/workflows/build-android.yml" and .head_branch == "main" and .conclusion == "success"' run.json
+          gh run download "$BUILD_RUN" --repo "$GITHUB_REPOSITORY" --name HytaleMobile-ARM64 --dir dist
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          mkdir -p reports
+          sha256sum dist/HytaleMobile-ARM64.apk > reports/apk-sha256.txt
+      - name: Install scanner and refresh signatures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam.service || true
+          sudo freshclam
+          clamscan --version | tee reports/clamav-version.txt
+      - name: Scan APK and nested runtime archive
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import shutil
+          with ZipFile('dist/HytaleMobile-ARM64.apk') as z:
+              if z.testzip() is not None:
+                  raise ValueError('APK CRC failure')
+              entry = z.getinfo('assets/runtime.zip')
+              if entry.file_size > 1024**3:
+                  raise ValueError('Runtime archive exceeds scan policy')
+              with z.open(entry) as src, open('dist/runtime.zip', 'wb') as dst:
+                  shutil.copyfileobj(src, dst)
+          with ZipFile('dist/runtime.zip') as z:
+              if z.testzip() is not None:
+                  raise ValueError('Runtime CRC failure')
+          PY
+          clamscan --recursive --max-filesize=512M --max-scansize=1G --max-files=50000 --max-recursion=25 --alert-exceeds-max=yes --log=reports/clamav.log dist/HytaleMobile-ARM64.apk dist/runtime.zip
+      - name: Upload scan evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: APK-security-report
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 30
