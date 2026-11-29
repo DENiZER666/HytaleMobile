@@ -1,0 +1,72 @@
+# Copyright (C) 2026 Hyprism Launcher
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Prepare mobile release draft
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Successful Android APK workflow run ID
+        required: true
+        type: string
+      device_tested:
+        description: Exact APK tested on a real Android device
+        required: true
+        type: boolean
+        default: false
+      rights_confirmed:
+        description: Distribution rights and license notices reviewed, including reference-derived icons
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  draft:
+    if: inputs.device_tested && inputs.rights_confirmed && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.build_run }}
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Validate artifact and signing identity
+        shell: bash
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          test -n "$KEYSTORE_BASE64" || { echo "Persistent signing key is required"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e '.path == ".github/workflows/build-android.yml" and .head_branch == "main" and .conclusion == "success"' run.json >/dev/null
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name HytaleMobile-ARM64 --dir dist
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          sha="$(jq -r .head_sha run.json)"
+          test "$(cat dist/SOURCE_COMMIT.txt)" = "$sha"
+          test "$(jq -r .sourceCommit dist/mobile-update.json)" = "$sha"
+          test "$(jq -r .packageName dist/mobile-update.json)" = org.hyprism.game
+          test "$(sha256sum dist/HytaleMobile-ARM64.apk | cut -d' ' -f1)" = "$(jq -r .sha256 dist/mobile-update.json)"
+          test "$(stat -c %s dist/HytaleMobile-ARM64.apk)" = "$(jq -r .size dist/mobile-update.json)"
+          version="$(jq -r .versionName dist/mobile-update.json)"
+          [[ "$version" =~ ^1\.1\.[0-9]+$ ]]
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          chmod 600 "$key"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          expected="$(keytool -exportcert -keystore "$key" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' dist/APK-SIGNATURE.txt | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
+          test -n "$expected" && test "$expected" = "$actual"
+          printf 'VERSION=%s\nSOURCE_SHA=%s\n' "$version" "$sha" >> "$GITHUB_ENV"
+      - name: Create draft prerelease
+        shell: bash
+        run: |
+          gh release create "mobile-v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --draft --prerelease \
+            --title "HytaleMobile $VERSION (test)" \
+            --notes "Experimental Android ARM64 build. Review device results and known limitations before publication. Source: $SOURCE_SHA." \
+            dist/HytaleMobile-ARM64.apk dist/mobile-update.json dist/SHA256SUMS.txt dist/APK-SIGNATURE.txt dist/BUILD-INFO.txt dist/SOURCE_COMMIT.txt dist/APK-METADATA.txt dist/LICENSE dist/THIRD_PARTY_NOTICES.md

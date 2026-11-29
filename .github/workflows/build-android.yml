@@ -79,7 +79,7 @@ jobs:
           fi
       - name: Restore native client dependency cache
         id: client-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             Sources/Hyprism.MachOLoader/deps
@@ -95,9 +95,19 @@ jobs:
           fi
           ./build.sh
           test -s out/libmain.so
+      - name: Save native client dependency cache
+        if: steps.client-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Sources/Hyprism.MachOLoader/deps
+            Sources/Hyprism.MachOLoader/build/sdl
+            Sources/Hyprism.MachOLoader/build/mobileglues
+            Sources/Hyprism.MachOLoader/build/openal
+          key: ${{ steps.client-cache.outputs.cache-primary-key }}
       - name: Restore server native library cache
         id: server-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: Sources/Hyprism.MachOLoader/server/out/*.so
           key: android-server-native-v1-${{ runner.os }}-ndk28.2.13676358-${{ hashFiles('Sources/Hyprism.MachOLoader/server/build-natives.sh', 'Sources/Hyprism.MachOLoader/server/patches/**') }}
@@ -115,6 +125,12 @@ jobs:
             test -s "server/out/$lib"
           done
           server/fetch-jdk.sh "$JDK25_HOME"
+      - name: Save server native library cache
+        if: steps.server-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: Sources/Hyprism.MachOLoader/server/out/*.so
+          key: ${{ steps.server-cache.outputs.cache-primary-key }}
       - name: Assemble game host
         working-directory: Sources/Hyprism.MachOLoader
         run: |

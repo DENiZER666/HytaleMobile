@@ -35,3 +35,9 @@ The APK contains no proprietary game files. These steps do not guarantee compati
 ## Launcher update channel
 
 The workflow also emits mobile-update.json. After a successful build signed with the persistent key and device testing, a maintainer can publish a normal GitHub Release containing the matching HytaleMobile-ARM64.apk and mobile-update.json from that same artifact. The launcher reads the latest non-prerelease release, downloads to private cache, verifies the byte count, SHA-256, package name, newer version code and matching signing certificates, then offers APK export. Android's package installer performs its own final signature check and requires user confirmation. No automatic release publishing or silent installation is enabled. Do not publish temporary-key builds as updates.
+
+## Release readiness gates
+
+The first successful CI APK is an early development build, not a verified release. Do not publish it as a stable update. Before a draft release can be prepared, obtain a successful build from main, configure the persistent signing secret, test that exact build on a phone, and resolve distribution rights for all bundled artwork (including the reference-derived hud_*.png icons), native dependencies and branding. Confirm the rights separately from the source code GPL license. GitHub Pages is not enabled on this fork; enable it only if the documentation site is wanted. CI build success does not establish real device compatibility.
+
+The manual **Prepare mobile release draft** workflow checks the selected successful build, APK hash, release metadata, and signing fingerprint against the configured persistent key. It creates only a draft prerelease; publication is a separate decision. Test and rights confirmations must be truthful. Do not use a temporary signing key for this channel.
