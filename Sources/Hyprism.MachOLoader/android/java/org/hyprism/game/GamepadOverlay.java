@@ -163,7 +163,8 @@ public class GamepadOverlay extends View {
     private Runnable onOpenSettings;
     private float controlScale = 1f;
     private float cameraSensitivity = 1f, stickDeadzone = 0f;
-    private boolean invertCameraY;
+    private boolean invertCameraY, leftHanded, haptics;
+    private int layoutSlot;
     private boolean sprinting, runLocked, inLockZone;
     private float knobDX, knobDY;
     private static final String TAG = "HytalePad";
@@ -232,6 +233,7 @@ public class GamepadOverlay extends View {
         controlScale = GameSettings.controlSize(context);
         touchAim = GameSettings.touchAim(context);
         loadTouchTuning();
+        layoutSlot = prefs.getInt("layoutSlot", 0) == 1 ? 1 : 0;
         loadLayout();
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
@@ -318,6 +320,8 @@ public class GamepadOverlay extends View {
         cameraSensitivity = GameSettings.cameraSensitivity(getContext()) / 100f;
         stickDeadzone = GameSettings.stickDeadzone(getContext()) / 100f;
         invertCameraY = GameSettings.invertCameraY(getContext());
+        leftHanded = GameSettings.leftHanded(getContext());
+        haptics = GameSettings.haptics(getContext());
     }
 
     /** Opens the layout editor (from the panel), turning the pad on first if it was off. */
@@ -363,6 +367,10 @@ public class GamepadOverlay extends View {
         InputManager im = (InputManager) getContext().getSystemService(Context.INPUT_SERVICE);
         im.unregisterInputDeviceListener(devices);
         handler.removeCallbacks(poll);
+        handler.removeCallbacks(enterEditor);
+        handler.removeCallbacks(lookStop);
+        handler.removeCallbacks(aimHold);
+        if (ready) releaseAll();
         releaseHotbarKey();
         super.onDetachedFromWindow();
     }
@@ -378,7 +386,8 @@ public class GamepadOverlay extends View {
 
     private float cx(Control c) {
         float x = c.fx * getHeight();
-        return c.edge == EDGE_RIGHT ? getWidth() - x : c.edge == EDGE_CENTER ? getWidth() / 2f + x : x;
+        float normal = c.edge == EDGE_RIGHT ? getWidth() - x : c.edge == EDGE_CENTER ? getWidth() / 2f + x : x;
+        return leftHanded && c.shape != TILE_SHAPE ? getWidth() - normal : normal;
     }
 
     private float cy(Control c) { return c.fy * getHeight(); }
@@ -388,6 +397,7 @@ public class GamepadOverlay extends View {
 
     // Dragging a control in the editor stores its new centre in the same edge-relative units.
     private void moveTo(Control c, float x, float y) {
+        if (leftHanded && c.shape != TILE_SHAPE) x = getWidth() - x;
         c.fx = (c.edge == EDGE_RIGHT ? getWidth() - x : c.edge == EDGE_CENTER ? x - getWidth() / 2f : x) / getHeight();
         c.fy = y / getHeight();
     }
@@ -623,7 +633,7 @@ public class GamepadOverlay extends View {
                 nativeAxis(LEFT_X, 0);
                 nativeAxis(LEFT_Y, AXIS_MIN);
                 setSprint(true);
-                performHapticFeedback(HapticFeedbackConstants.CONFIRM);
+                if (haptics) performHapticFeedback(HapticFeedbackConstants.CONFIRM);
                 if (debug)
                     Log.v(TAG, "run locked");
             } else {
@@ -664,9 +674,10 @@ public class GamepadOverlay extends View {
     // is for aiming); otherwise anywhere in the left 45%.
     private boolean inStickZone(float x, float y) {
         float h = getHeight();
+        float normal = leftHanded ? getWidth() - x : x;
         if (!touchAim)
-            return x < getWidth() * 0.45f;
-        return x < padX() + 0.36f * h && y > h * 0.36f;
+            return normal < getWidth() * 0.45f;
+        return normal < h * (0.2974f + 0.36f) && y > h * 0.36f;
     }
 
     private void aimBegin(float x, float y) {
@@ -682,7 +693,7 @@ public class GamepadOverlay extends View {
         if (aimState != AIM_PENDING)
             return;
         aimState = AIM_HOLDING;
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        if (haptics) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         aimTriggerDown = true;
         nativeAxis(RIGHT_TRIGGER, AXIS_MAX);
         invalidate();
@@ -736,7 +747,7 @@ public class GamepadOverlay extends View {
         if (zone != inLockZone) {
             inLockZone = zone;
             if (zone)
-                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                if (haptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         }
         // The knob follows the finger up to the padlock; the axes stop at the stick's radius.
         float show = Math.min(len, max * LOCK_AT);
@@ -787,7 +798,7 @@ public class GamepadOverlay extends View {
     }
 
     // The stick pad and the padlock above it (drawStick).
-    private float padX() { return getHeight() * 0.2974f; }
+    private float padX() { float x = getHeight() * 0.2974f; return leftHanded ? getWidth() - x : x; }
     private float padY() { return getHeight() * 0.6868f; }
     private float padHalf() { return getHeight() * 0.177f; }
     private float lockX() { return padX(); }
@@ -826,6 +837,36 @@ public class GamepadOverlay extends View {
     // ---- layout editor --------------------------------------------------------------------------
 
     private static final String[] TOOLS = { "Tamanho −", "Tamanho +", "Opacidade −", "Opacidade +", "Restaurar", "Pronto" };
+    private static final String[] TOOLS_RU = { "Размер −", "Размер +", "Прозр. −", "Прозр. +", "Сброс", "Готово" };
+
+    private boolean russian() {
+        return "ru".equals(getResources().getConfiguration().getLocales().get(0).getLanguage());
+    }
+
+    int layoutSlot() { return layoutSlot; }
+
+    void switchLayout(int slot) {
+        if (slot < 0 || slot > 1 || slot == layoutSlot) return;
+        releaseAll();
+        saveLayout();
+        layoutSlot = slot;
+        prefs.edit().putInt("layoutSlot", slot).apply();
+        loadLayout();
+        invalidate();
+    }
+
+    int opacityPercent() { return Math.round(opacity * 100); }
+
+    void setOpacityPercent(int value) {
+        opacity = Math.max(0.2f, Math.min(1f, value / 100f));
+        if (!editing) setAlpha(opacity);
+        saveLayout();
+        invalidate();
+    }
+
+    private String layoutKey(String key) {
+        return layoutSlot == 0 ? key : "layout2." + key;
+    }
 
     private RectF toolRect(int i) {
         float h = getHeight(), w = getWidth();
@@ -918,7 +959,8 @@ public class GamepadOverlay extends View {
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(h * 0.032f);
         text.setColor(0xFFFFFFFF);
-        canvas.drawText("Arraste os botões. Toque num botão para mudar o tamanho. Opacidade: "
+        canvas.drawText((russian() ? "Перемещайте кнопки. Нажмите кнопку для изменения размера. Прозрачность: "
+            : "Arraste os botões. Toque num botão para mudar o tamanho. Opacidade: ")
             + Math.round(opacity * 100) + "%", getWidth() / 2f, h * 0.40f, text);
         for (int i = 0; i < TOOLS.length; i++) {
             RectF r = toolRect(i);
@@ -927,21 +969,25 @@ public class GamepadOverlay extends View {
             canvas.drawRoundRect(r, h * 0.015f, h * 0.015f, stroke);
             text.setColor(i == TOOLS.length - 1 ? 0xFF101418 : 0xFFF2F5F8);
             text.setTextSize(h * 0.028f);
-            canvas.drawText(TOOLS[i], r.centerX(), r.centerY() + h * 0.01f, text);
+            canvas.drawText((russian() ? TOOLS_RU : TOOLS)[i], r.centerX(), r.centerY() + h * 0.01f, text);
         }
     }
 
     private void loadLayout() {
-        opacity = prefs.getFloat("opacity", 1f);
+        opacity = prefs.getFloat(layoutKey("opacity"), 1f);
+        opacity = Float.isFinite(opacity) ? Math.max(0.2f, Math.min(1f, opacity)) : 1f;
         for (Control c : controls) {
-            String v = prefs.getString("pos2." + c.icon, null);
+            c.fx = c.defaultFx; c.fy = c.defaultFy; c.side = c.defaultSide;
+            String v = prefs.getString(layoutKey("pos2." + c.icon), null);
             if (v == null)
                 continue;
             String[] p = v.split(",");
             try {
-                c.fx = Float.parseFloat(p[0]);
-                c.fy = Float.parseFloat(p[1]);
-                c.side = Float.parseFloat(p[2]);
+                float fx = Float.parseFloat(p[0]), fy = Float.parseFloat(p[1]), side = Float.parseFloat(p[2]);
+                if (Float.isFinite(fx) && Float.isFinite(fy) && Float.isFinite(side)
+                    && Math.abs(fx) <= 5f && fy >= 0f && fy <= 1f && side >= 0.07f && side <= 0.30f) {
+                    c.fx = fx; c.fy = fy; c.side = side;
+                }
             } catch (RuntimeException ignored) {
                 // keep the default
             }
@@ -950,9 +996,9 @@ public class GamepadOverlay extends View {
     }
 
     private void saveLayout() {
-        SharedPreferences.Editor edit = prefs.edit().putFloat("opacity", opacity);
+        SharedPreferences.Editor edit = prefs.edit().putFloat(layoutKey("opacity"), opacity);
         for (Control c : controls)
-            edit.putString("pos2." + c.icon, c.fx + "," + c.fy + "," + c.side);
+            edit.putString(layoutKey("pos2." + c.icon), c.fx + "," + c.fy + "," + c.side);
         edit.apply();
     }
 

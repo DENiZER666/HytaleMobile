@@ -31,6 +31,8 @@ public class HytaleActivity extends SDLActivity {
     static final String GAME_DIR_EXTRA = "org.hyprism.game.GAME_DIR";
     private boolean batterySaver;
     private GameSettingsPanel settingsPanel;
+    private android.widget.TextView performanceHud;
+    private final Runnable hudTick = this::updatePerformanceHud;
     private PowerManager thermalManager;
     private PowerManager.OnThermalStatusChangedListener thermalListener;
     private static volatile boolean running;
@@ -85,9 +87,49 @@ public class HytaleActivity extends SDLActivity {
         addContentView(settingsPanel, new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         gamepad.setOnOpenSettings(settingsPanel::show);
+        createPerformanceHud();
     }
 
-    /**
+    private void createPerformanceHud() {
+        performanceHud = new android.widget.TextView(this);
+        performanceHud.setTextColor(0xFFFFFFFF);
+        performanceHud.setTextSize(12);
+        performanceHud.setBackgroundColor(0xB0181B20);
+        performanceHud.setPadding(12, 6, 12, 6);
+        performanceHud.setClickable(false);
+        performanceHud.setFocusable(false);
+        android.widget.FrameLayout.LayoutParams params = new android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.TOP | android.view.Gravity.END);
+        params.topMargin = 8;
+        params.rightMargin = 12;
+        addContentView(performanceHud, params);
+        refreshPerformanceHud();
+    }
+
+    void refreshPerformanceHud() {
+        if (performanceHud == null) return;
+        performanceHud.removeCallbacks(hudTick);
+        boolean show = GameSettings.showPerformanceHud(this);
+        performanceHud.setVisibility(show ? android.view.View.VISIBLE : android.view.View.GONE);
+        if (show) performanceHud.post(hudTick);
+    }
+
+    private void updatePerformanceHud() {
+        if (performanceHud == null || !GameSettings.showPerformanceHud(this) || !running) return;
+        int fps = 0;
+        try { fps = GameSettingsPanel.nativeFps10(); }
+        catch (UnsatisfiedLinkError ignored) { }
+        String value = fps > 0 ? String.format(java.util.Locale.ROOT, "%.1f FPS", fps / 10f) : "— FPS";
+        if (android.os.Build.VERSION.SDK_INT >= 29 && thermalManager != null) {
+            int thermal = thermalManager.getCurrentThermalStatus();
+            value += "  ·  " + ("ru".equals(getResources().getConfiguration().getLocales().get(0).getLanguage()) ? "Нагрев " : "Thermal ") + thermal + "/6";
+        }
+        performanceHud.setText(value);
+        performanceHud.postDelayed(hudTick, 2000);
+    }
+
+    /** 
      * Restarts the game, to apply the options that are read at start. RestartActivity (another process)
      * stops the world server so it saves, ends this process and starts SetupActivity again with the same
      * extras, which carry the account's session.
@@ -212,6 +254,7 @@ public class HytaleActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         running = false;
+        if (performanceHud != null) performanceHud.removeCallbacks(hudTick);
         if (android.os.Build.VERSION.SDK_INT >= 29 && thermalManager != null && thermalListener != null)
             thermalManager.removeThermalStatusListener(thermalListener);
         super.onDestroy();

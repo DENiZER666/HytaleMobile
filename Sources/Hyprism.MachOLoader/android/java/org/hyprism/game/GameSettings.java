@@ -97,6 +97,13 @@ final class GameSettings {
         return Math.max(0, Math.min(30, prefs(c).getInt("stickDeadzone", 0)));
     }
 
+    static boolean showPerformanceHud(Context c) { return prefs(c).getBoolean("performanceHud", false); }
+    static void setShowPerformanceHud(Context c, boolean on) { prefs(c).edit().putBoolean("performanceHud", on).apply(); }
+    static boolean leftHanded(Context c) { return prefs(c).getBoolean("leftHanded", false); }
+    static void setLeftHanded(Context c, boolean on) { prefs(c).edit().putBoolean("leftHanded", on).apply(); }
+    static boolean haptics(Context c) { return prefs(c).getBoolean("haptics", true); }
+    static void setHaptics(Context c, boolean on) { prefs(c).edit().putBoolean("haptics", on).apply(); }
+
     static boolean invertCameraY(Context c) {
         return prefs(c).getBoolean("invertCameraY", false);
     }

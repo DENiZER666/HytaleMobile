@@ -47,7 +47,7 @@ final class GameSettingsPanel extends FrameLayout {
     private final TextView deviceInfo;
     private final TextView[] shadowChips = new TextView[GameSettings.SHADOW_DIVISORS.length];
     private final TextView[] frameChips = new TextView[GameSettings.FRAME_LIMITS.length];
-    private static native int nativeFps10();
+    static native int nativeFps10();
     private static native String nativeRenderer();
     private final Runnable updateDiagnostics = new Runnable() {
         @Override public void run() {
@@ -214,6 +214,39 @@ final class GameSettingsPanel extends FrameLayout {
         row(loc("Pré-gerar mundos novos", "Предгенерация новых миров"),
             loc("Antes de jogar um mundo novo, gera 1 km em volta de você para explorar depois ficar mais leve. Leva alguns minutos e dá para pular.", "Перед запуском нового мира заранее генерирует область в 1 км вокруг игрока. Это занимает время, процесс можно пропустить."),
             toggle(() -> GameSettings.pregenerate(activity), on -> GameSettings.setPregenerate(activity, on)), false);
+
+        row(loc("FPS na tela", "FPS поверх игры"),
+            loc("Exibe FPS e estado térmico sem abrir o painel.", "Показывает FPS и уровень нагрева без открытия меню."),
+            toggle(() -> GameSettings.showPerformanceHud(activity), on -> {
+                GameSettings.setShowPerformanceHud(activity, on);
+                activity.refreshPerformanceHud();
+            }), false);
+        row(loc("Modo canhoto", "Режим для левшей"),
+            loc("Espelha os botões de jogo e move o analógico para a direita.", "Зеркально размещает игровые кнопки и переносит стик вправо."),
+            toggle(() -> GameSettings.leftHanded(activity), on -> {
+                GameSettings.setLeftHanded(activity, on);
+                pad.reloadSettings();
+            }), false);
+        row(loc("Vibração dos controles", "Вибрация управления"),
+            loc("Ativa ou desativa o feedback tátil do controle virtual.", "Включает или отключает тактильный отклик виртуального геймпада."),
+            toggle(() -> GameSettings.haptics(activity), on -> {
+                GameSettings.setHaptics(activity, on);
+                pad.reloadSettings();
+            }), false);
+        row(loc("Opacidade dos controles", "Прозрачность управления"),
+            loc("Altera a opacidade do layout ativo.", "Изменяет прозрачность текущей схемы."),
+            percentSlider(20, 100, pad::opacityPercent, pad::setOpacityPercent), true);
+        Button slot = button("", false);
+        Runnable refreshSlot = () -> slot.setText(loc("Layout ", "Схема ") + (pad.layoutSlot() + 1));
+        slot.setOnClickListener(v -> {
+            pad.switchLayout(1 - pad.layoutSlot());
+            refreshAll();
+        });
+        toggleRefreshers.add(refreshSlot);
+        refreshSlot.run();
+        row(loc("Layouts salvos", "Сохранённые схемы"),
+            loc("Toque para alternar entre duas configurações independentes.", "Нажмите для переключения между двумя независимыми схемами кнопок."),
+            slot, true);
 
         row(loc("Tocar na tela (estilo Bedrock)", "Управление как в Bedrock"),
             loc("A mira fica no centro da tela. Tocar em qualquer lugar usa ou coloca o item na mira; segurar quebra ou bate; arrastar mexe a câmera. O botão de bater e quebrar some, o de defender continua. O analógico fica no canto inferior esquerdo.", "Прицел в центре экрана. Касание использует или размещает предмет, удержание ломает или атакует, перетаскивание поворачивает камеру. Кнопка защиты остаётся, стик расположен слева внизу."),
