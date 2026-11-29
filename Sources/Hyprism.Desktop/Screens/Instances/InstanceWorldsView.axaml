@@ -13,7 +13,9 @@ SPDX-License-Identifier: GPL-3.0-only
   <Grid IsVisible="{Binding IsDisplayedInstanceWorldsSection}"
         MaxWidth="{x:Static instances:InstanceModsView.ModCatalogContentMaxWidth}"
         HorizontalAlignment="Stretch">
-    <Border Classes="instanceContentPanel catalog">
+    <Grid RowDefinitions="Auto,*" RowSpacing="6">
+    <TextBlock Text="{Binding WorldBackupStatus}" TextWrapping="Wrap" Classes="muted" />
+    <Border Grid.Row="1" Classes="instanceContentPanel catalog">
       <Grid>
         <Path Classes="instanceToolbarSpinner"
               Data="M9,1 A8,8 0 1 1 1,9"
@@ -69,6 +71,7 @@ SPDX-License-Identifier: GPL-3.0-only
         </ListBox>
       </Grid>
     </Border>
+    </Grid>
     <controls:FadingPopup x:Name="WorldOptionsPopup" Placement="BottomEdgeAlignedRight" VerticalOffset="8">
       <Border Classes="uiPopupSurface managerCompactActionFlyout">
         <StackPanel Spacing="2">
@@ -77,6 +80,10 @@ SPDX-License-Identifier: GPL-3.0-only
               <Path Classes="managerCompactMenuIcon" Data="{StaticResource FolderOpenIcon}" />
               <TextBlock Text="{Binding WorldOpenFolderLabel}" VerticalAlignment="Center" />
             </StackPanel>
+          </Button>
+          <Button Classes="managerCompactMenuAction" IsEnabled="{Binding CanDeleteWorld}"
+                  Click="OnBackupWorldClicked">
+            <TextBlock Text="{Binding WorldBackupLabel}" TextWrapping="Wrap" />
           </Button>
           <Button Classes="managerCompactMenuAction danger" IsEnabled="{Binding CanDeleteWorld}"
                   Click="OnDeleteWorldClicked">

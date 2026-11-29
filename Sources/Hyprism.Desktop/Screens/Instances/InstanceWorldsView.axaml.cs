@@ -3,6 +3,7 @@
 
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 
 namespace Hyprism.Desktop.Screens.Instances;
 
@@ -44,6 +45,42 @@ public sealed partial class InstanceWorldsView : UserControl
         var world = _optionsWorld;
         CloseOptionsMenu();
         (DataContext as InstancesViewModel)?.OpenWorldFolderCommand.Execute(world);
+    }
+
+    private async void OnBackupWorldClicked(object? sender, RoutedEventArgs args)
+    {
+        args.Handled = true;
+        var world = _optionsWorld;
+        CloseOptionsMenu();
+        if (DataContext is not InstancesViewModel vm) return;
+        var path = await vm.BackupWorldAsync(world);
+        if (path is null) return;
+        try
+        {
+            var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+            if (storage is null || !storage.CanSave) return;
+            var target = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                SuggestedFileName = Path.GetFileName(path),
+                DefaultExtension = "zip",
+                FileTypeChoices = [new FilePickerFileType("ZIP") { Patterns = ["*.zip"], MimeTypes = ["application/zip"] }]
+            });
+            if (target is null) return;
+            using (target)
+            {
+                var local = target.TryGetLocalPath();
+                if (local is not null && Path.GetFullPath(local) == Path.GetFullPath(path)) return;
+                await using var source = File.OpenRead(path);
+                await using var destination = await target.OpenWriteAsync();
+                if (destination.CanSeek) destination.SetLength(0);
+                await source.CopyToAsync(destination);
+            }
+            vm.ReportWorldBackupExport(true);
+        }
+        catch (Exception ex)
+        {
+            vm.ReportWorldBackupExport(false, ex.Message);
+        }
     }
 
     private void OnDeleteWorldClicked(object? sender, RoutedEventArgs args)

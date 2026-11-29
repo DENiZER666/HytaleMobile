@@ -4,6 +4,7 @@
 using Avalonia.Threading;
 using Avalonia.Media.Imaging;
 using System.Globalization;
+using System.IO.Compression;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -33,7 +34,96 @@ public sealed partial class InstancesViewModel
 
     public string WorldOpenFolderLabel => _localizer["common.openFolder"];
     public string WorldDeleteHint => _localizer.Format("instances.worlds.deleteHint", PendingWorldDeletion?.Name ?? string.Empty);
-    public bool CanDeleteWorld => !IsManagedInstanceRunning && !IsDeletingWorld;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanDeleteWorld))]
+    private bool _isBackingUpWorld;
+
+    [ObservableProperty]
+    private string _worldBackupStatus = string.Empty;
+
+    public string WorldBackupLabel => WorldText("Back up world", "Создать резервную копию");
+    public bool CanDeleteWorld => !IsManagedInstanceRunning && !IsDeletingWorld && !IsBackingUpWorld;
+
+    private string WorldText(string english, string russian)
+        => _localizer.CurrentLanguage.StartsWith("ru", StringComparison.OrdinalIgnoreCase) ? russian : english;
+
+    public async Task<string?> BackupWorldAsync(InstanceWorldItemViewModel? world)
+    {
+        if (!CanDeleteWorld || IsGameRunning || _managedInstance is not { IsInstalled: true } instance ||
+            IsInstanceBusy(instance.Id) || GetWorldFolderPath(world) is not { } source)
+            return null;
+
+        var instanceId = instance.Id;
+        IsBackingUpWorld = true;
+        WorldBackupStatus = WorldText("Creating ZIP backup…", "Создание резервной копии ZIP…");
+        BeginInstanceActivity(instanceId);
+        try
+        {
+            var backupDirectory = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(source)!)!, "WorldBackups");
+            var result = await Task.Run(() => CreateWorldBackup(source, backupDirectory));
+            WorldBackupStatus = WorldText("Backup created: ", "Копия создана: ") + Path.GetFileName(result);
+            return result;
+        }
+        catch (Exception ex)
+        {
+            WorldBackupStatus = WorldText("Backup failed: ", "Не удалось создать копию: ") + ex.Message;
+            return null;
+        }
+        finally
+        {
+            IsBackingUpWorld = false;
+            EndInstanceActivity(instanceId);
+        }
+    }
+
+    internal void ReportWorldBackupExport(bool success, string? error = null)
+    {
+        WorldBackupStatus = success
+            ? WorldText("Backup saved and exported.", "Копия сохранена и экспортирована.")
+            : WorldText("Local backup retained. Export failed: ", "Локальная копия сохранена. Ошибка экспорта: ") + error;
+    }
+
+    private static string CreateWorldBackup(string source, string destinationDirectory)
+    {
+        Directory.CreateDirectory(destinationDirectory);
+        if ((File.GetAttributes(destinationDirectory) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Backup directory must not be a symbolic link.");
+        var safeName = string.Concat(Path.GetFileName(source).Select(c =>
+            Path.GetInvalidFileNameChars().Contains(c) || c == ':' || c == '\\' ? '_' : c));
+        var stem = $"{safeName}-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}";
+        var final = Path.Combine(destinationDirectory, stem + ".zip");
+        var partial = final + ".partial";
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = false,
+            AttributesToSkip = 0
+        };
+        try
+        {
+            // Refuse symlinks rather than silently producing a partial world.
+            foreach (var entry in Directory.EnumerateFileSystemEntries(source, "*", options))
+                if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("World contains a symbolic link.");
+            ZipFile.CreateFromDirectory(source, partial, CompressionLevel.Fastest, includeBaseDirectory: true);
+            using (var archive = ZipFile.OpenRead(partial))
+            {
+                if (archive.Entries.Count == 0)
+                    throw new IOException("The world backup is empty.");
+                foreach (var entry in archive.Entries)
+                {
+                    using var stream = entry.Open();
+                    stream.CopyTo(Stream.Null);
+                }
+            }
+            File.Move(partial, final);
+            return final;
+        }
+        finally
+        {
+            if (File.Exists(partial)) File.Delete(partial);
+        }
+    }
 
     private string? GetWorldFolderPath(InstanceWorldItemViewModel? world)
     {
@@ -205,7 +295,7 @@ public sealed partial class InstancesViewModel
                        StringComparison.OrdinalIgnoreCase);
         }
 
-        if (AffectsSaves(args.FullPath) || args is RenamedEventArgs renamed && AffectsSaves(renamed.OldFullPath))
+        if (OperatingSystem.IsAndroid() || AffectsSaves(args.FullPath) || args is RenamedEventArgs renamed && AffectsSaves(renamed.OldFullPath))
             QueueWorldsRefresh(watcher);
     }
 
