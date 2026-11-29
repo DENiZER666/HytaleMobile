@@ -4,6 +4,12 @@
 package org.hyprism.game;
 
 import android.content.Context;
+import android.app.ActivityManager;
+import android.os.Build;
+import android.os.PowerManager;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.BooleanSupplier;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -31,6 +37,12 @@ final class GameSettingsPanel extends FrameLayout {
     private final LinearLayout card;
     private final TextView restartNote;
     private final Button restartButton;
+    private final List<Runnable> toggleRefreshers = new ArrayList<>();
+    private final TextView[] profileChips = new TextView[4];
+    private final int[] profileHeights = { 240, 360, 480, 0 };
+    private final boolean[] profileBattery = { true, true, false, false };
+    private final boolean[] profileHalf = { true, true, false, false };
+    private final TextView deviceInfo;
     private final TextView[] chips = new TextView[GameSettings.RESOLUTIONS.length];
 
     GameSettingsPanel(HytaleActivity activity, GamepadOverlay pad) {
@@ -51,7 +63,7 @@ final class GameSettingsPanel extends FrameLayout {
         card.setBackground(round(BG, dp(16)));
         scroll.addView(card, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(560), ViewGroup.LayoutParams.WRAP_CONTENT,
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(560), Math.max(dp(240), getResources().getDisplayMetrics().widthPixels - dp(24))), ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.CENTER);
         lp.topMargin = lp.bottomMargin = dp(12);
         addView(scroll, lp);
@@ -66,6 +78,35 @@ final class GameSettingsPanel extends FrameLayout {
         header.addView(close);
         card.addView(header);
 
+        deviceInfo = text("", 12, HINT, false);
+        deviceInfo.setPadding(0, dp(8), 0, dp(4));
+        card.addView(deviceInfo);
+        LinearLayout profileRow = new LinearLayout(activity);
+        profileRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] profileNames = { loc("Mínimo", "Минимум"), loc("Economia", "Экономия"),
+            loc("Equilíbrio", "Баланс"), loc("Qualidade", "Качество") };
+        for (int i = 0; i < profileChips.length; i++) {
+            final int profile = i;
+            TextView chip = text(profileNames[i], 12, TEXT, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(3), dp(10), dp(3), dp(10));
+            chip.setOnClickListener(v -> applyProfile(profile));
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            pp.leftMargin = i == 0 ? 0 : dp(5);
+            profileRow.addView(chip, pp);
+            profileChips[i] = chip;
+        }
+        Button suggested = button(loc("Aplicar perfil sugerido", "Применить рекомендуемый профиль"), false);
+        suggested.setOnClickListener(v -> applyProfile(recommendedProfile()));
+        LinearLayout profileBlock = new LinearLayout(activity);
+        profileBlock.setOrientation(LinearLayout.VERTICAL);
+        profileBlock.addView(profileRow);
+        profileBlock.addView(suggested);
+        row(loc("Perfis gráficos", "Графические профили"),
+            loc("A sugestão usa a RAM e o estado térmico; não mede FPS. Você pode alterar qualquer opção manualmente.",
+                "Рекомендация учитывает ОЗУ и нагрев, но не измеряет FPS. Все параметры можно менять вручную."),
+            profileBlock, true);
+
         // 3D resolution
         LinearLayout chipRow = new LinearLayout(activity);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -77,6 +118,7 @@ final class GameSettingsPanel extends FrameLayout {
             chip.setOnClickListener(v -> {
                 GameSettings.setRenderHeight(activity, height);
                 paintChips();
+                paintProfiles();
                 refreshRestart();
             });
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
@@ -90,25 +132,27 @@ final class GameSettingsPanel extends FrameLayout {
 
         row(loc("Modo bateria", "Экономия батареи"),
             loc("Joga a uns 45 FPS (30 se a tela não tiver esse modo) em vez de 60: esquenta e gasta menos bateria.", "Около 45 FPS (или 30, если экран не поддерживает этот режим) вместо 60. Меньше нагрев и расход заряда."),
-            toggle(GameSettings.batterySaver(activity), on -> {
+            toggle(() -> GameSettings.batterySaver(activity), on -> {
                 GameSettings.setBatterySaver(activity, on);
+                paintProfiles();
                 refreshRestart();
             }), false);
 
         row(loc("Texturas mais leves", "Облегчённые текстуры"),
             loc("Carrega as texturas grandes pela metade: menos memória de vídeo, um pouco menos nítido de perto.", "Уменьшает размер крупных текстур вдвое, снижая расход видеопамяти и детализацию вблизи."),
-            toggle(GameSettings.halfTextures(activity), on -> {
+            toggle(() -> GameSettings.halfTextures(activity), on -> {
                 GameSettings.setHalfTextures(activity, on);
+                paintProfiles();
                 refreshRestart();
             }), false);
 
         row(loc("Pré-gerar mundos novos", "Предгенерация новых миров"),
             loc("Antes de jogar um mundo novo, gera 1 km em volta de você para explorar depois ficar mais leve. Leva alguns minutos e dá para pular.", "Перед запуском нового мира заранее генерирует область в 1 км вокруг игрока. Это занимает время, процесс можно пропустить."),
-            toggle(GameSettings.pregenerate(activity), on -> GameSettings.setPregenerate(activity, on)), false);
+            toggle(() -> GameSettings.pregenerate(activity), on -> GameSettings.setPregenerate(activity, on)), false);
 
         row(loc("Tocar na tela (estilo Bedrock)", "Управление как в Bedrock"),
             loc("A mira fica no centro da tela. Tocar em qualquer lugar usa ou coloca o item na mira; segurar quebra ou bate; arrastar mexe a câmera. O botão de bater e quebrar some, o de defender continua. O analógico fica no canto inferior esquerdo.", "Прицел в центре экрана. Касание использует или размещает предмет, удержание ломает или атакует, перетаскивание поворачивает камеру. Кнопка защиты остаётся, стик расположен слева внизу."),
-            toggle(GameSettings.touchAim(activity), on -> {
+            toggle(() -> GameSettings.touchAim(activity), on -> {
                 GameSettings.setTouchAim(activity, on);
                 pad.reloadSettings();
             }), false);
@@ -145,13 +189,11 @@ final class GameSettingsPanel extends FrameLayout {
         restartButton.setOnClickListener(v -> activity.restartGame());
         card.addView(restartButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT));
-        paintChips();
-        refreshRestart();
+        refreshAll();
     }
 
     void show() {
-        paintChips();
-        refreshRestart();
+        refreshAll();
         pad.panelOpened();
         setVisibility(VISIBLE);
     }
@@ -174,6 +216,71 @@ final class GameSettingsPanel extends FrameLayout {
         restartButton.setVisibility(needed ? VISIBLE : GONE);
     }
 
+    private void applyProfile(int index) {
+        GameSettings.setRenderHeight(activity, profileHeights[index]);
+        GameSettings.setBatterySaver(activity, profileBattery[index]);
+        GameSettings.setHalfTextures(activity, profileHalf[index]);
+        refreshAll();
+    }
+
+    private void refreshAll() {
+        paintChips();
+        paintProfiles();
+        for (Runnable refresh : toggleRefreshers)
+            refresh.run();
+        refreshDeviceInfo();
+        refreshRestart();
+    }
+
+    private void paintProfiles() {
+        for (int i = 0; i < profileChips.length; i++) {
+            boolean selected = GameSettings.renderHeight(activity) == profileHeights[i]
+                && GameSettings.batterySaver(activity) == profileBattery[i]
+                && GameSettings.halfTextures(activity) == profileHalf[i];
+            profileChips[i].setBackground(round(selected ? ACCENT : CHIP, dp(8)));
+            profileChips[i].setTextColor(selected ? 0xFF141409 : TEXT);
+        }
+    }
+
+    private ActivityManager.MemoryInfo memoryInfo() {
+        ActivityManager manager = (ActivityManager) activity.getSystemService(Context.ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+        if (manager != null)
+            manager.getMemoryInfo(info);
+        return info;
+    }
+
+    private int thermalStatus() {
+        if (Build.VERSION.SDK_INT < 29)
+            return -1;
+        PowerManager manager = (PowerManager) activity.getSystemService(Context.POWER_SERVICE);
+        return manager == null ? -1 : manager.getCurrentThermalStatus();
+    }
+
+    private int recommendedProfile() {
+        ActivityManager.MemoryInfo info = memoryInfo();
+        long mib = info.totalMem / (1024L * 1024L);
+        int thermal = thermalStatus();
+        if (info.lowMemory || (mib > 0 && mib < 3800) || thermal >= 3)
+            return 0;
+        if (mib == 0 || mib < 7200 || thermal >= 2)
+            return 1;
+        return 2; // High quality remains a deliberate user choice, not a hardware guarantee.
+    }
+
+    private void refreshDeviceInfo() {
+        ActivityManager.MemoryInfo info = memoryInfo();
+        int thermal = thermalStatus();
+        String[] thermalLabels = { loc("Normal", "Норма"), loc("Leve", "Слабый"),
+            loc("Moderado", "Умеренный"), loc("Alto", "Высокий"), loc("Crítico", "Критический"),
+            loc("Emergência", "Аварийный"), loc("Desligamento", "Отключение") };
+        String heat = thermal >= 0 && thermal < thermalLabels.length ? thermalLabels[thermal] : "—";
+        deviceInfo.setText(Build.MODEL + " · Android " + Build.VERSION.RELEASE
+            + "\n" + loc("RAM disponível / total: ", "ОЗУ свободно / всего: ")
+            + (info.availMem / (1024L * 1024L)) + " / " + (info.totalMem / (1024L * 1024L)) + " MiB"
+            + " · " + loc("Estado térmico: ", "Нагрев: ") + heat);
+    }
+
     private void paintChips() {
         int selected = GameSettings.renderHeight(activity);
         for (int i = 0; i < chips.length; i++) {
@@ -190,22 +297,22 @@ final class GameSettingsPanel extends FrameLayout {
     }
 
     // A button that reads loc("Ligado", "Вкл.") or loc("Desligado", "Выкл."): the framework Switch is nearly invisible on the dark card.
-    private TextView toggle(boolean on, OnChange change) {
+    private TextView toggle(BooleanSupplier current, OnChange change) {
         TextView t = text("", 15, TEXT, true);
         t.setGravity(Gravity.CENTER);
         t.setMinWidth(dp(120));
         t.setPadding(dp(18), dp(10), dp(18), dp(10));
-        boolean[] state = { on };
         Runnable paint = () -> {
-            t.setText(state[0] ? loc("Ligado", "Вкл.") : loc("Desligado", "Выкл."));
-            t.setTextColor(state[0] ? 0xFF141409 : TEXT);
-            t.setBackground(round(state[0] ? ACCENT : CHIP, dp(10)));
+            boolean on = current.getAsBoolean();
+            t.setText(on ? loc("Ligado", "Вкл.") : loc("Desligado", "Выкл."));
+            t.setTextColor(on ? 0xFF141409 : TEXT);
+            t.setBackground(round(on ? ACCENT : CHIP, dp(10)));
         };
+        toggleRefreshers.add(paint);
         paint.run();
         t.setOnClickListener(v -> {
-            state[0] = !state[0];
+            change.changed(!current.getAsBoolean());
             paint.run();
-            change.changed(state[0]);
         });
         return t;
     }
