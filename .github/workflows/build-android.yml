@@ -24,6 +24,9 @@ jobs:
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: '2'
       CARGO_BUILD_JOBS: '2'
@@ -74,16 +77,43 @@ jobs:
             keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=HytaleMobile Test,O=Development,C=US"
             echo "::warning::Temporary test signing key. To install future builds over this build, configure a persistent ANDROID_DEBUG_KEYSTORE_BASE64 secret."
           fi
+      - name: Restore native client dependency cache
+        id: client-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            Sources/Hyprism.MachOLoader/deps
+            Sources/Hyprism.MachOLoader/build/sdl
+            Sources/Hyprism.MachOLoader/build/mobileglues
+            Sources/Hyprism.MachOLoader/build/openal
+          key: android-client-deps-v1-${{ runner.os }}-ndk28.2.13676358-${{ hashFiles('Sources/Hyprism.MachOLoader/deps.sh', 'Sources/Hyprism.MachOLoader/patches/**') }}
       - name: Build native client libraries
         working-directory: Sources/Hyprism.MachOLoader
         run: |
-          ./deps.sh
+          if [ "${{ steps.client-cache.outputs.cache-hit }}" != "true" ] || [ ! -s build/sdl/libSDL3.so ] || [ ! -s build/mobileglues/libmobileglues.so ] || [ ! -s build/openal/libopenal.so ]; then
+            ./deps.sh
+          fi
           ./build.sh
           test -s out/libmain.so
+      - name: Restore server native library cache
+        id: server-cache
+        uses: actions/cache@v4
+        with:
+          path: Sources/Hyprism.MachOLoader/server/out/*.so
+          key: android-server-native-v1-${{ runner.os }}-ndk28.2.13676358-${{ hashFiles('Sources/Hyprism.MachOLoader/server/build-natives.sh', 'Sources/Hyprism.MachOLoader/server/patches/**') }}
       - name: Build local world server runtime
         working-directory: Sources/Hyprism.MachOLoader
         run: |
-          server/build-natives.sh
+          complete=true
+          for lib in libzstd.so librocksdb.so libquiche.so libzstd-jni.so libc++_shared.so; do
+            if [ ! -s "server/out/$lib" ]; then complete=false; fi
+          done
+          if [ "${{ steps.server-cache.outputs.cache-hit }}" != "true" ] || [ "$complete" != true ]; then
+            server/build-natives.sh
+          fi
+          for lib in libzstd.so librocksdb.so libquiche.so libzstd-jni.so libc++_shared.so; do
+            test -s "server/out/$lib"
+          done
           server/fetch-jdk.sh "$JDK25_HOME"
       - name: Assemble game host
         working-directory: Sources/Hyprism.MachOLoader
@@ -91,6 +121,7 @@ jobs:
           android/build-bundle.sh
           test -s out/bundle/classes.jar
           test -s out/bundle/assets/runtime.zip
+          unzip -tq out/bundle/assets/runtime.zip
       - name: Build launcher APK
         run: |
           version_code=$((100 + GITHUB_RUN_NUMBER))

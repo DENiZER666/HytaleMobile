@@ -19,8 +19,15 @@ mkdir -p "$work/src"
 cp "$root"/deps/SDL/android-project/app/src/main/java/org/libsdl/app/*.java "$work/src/"
 sed -i.orig 's|new Thread(new SDLMain(), "SDLThread")|new Thread(null, new SDLMain(), "SDLThread", 64L * 1024 * 1024)|' "$work/src/SDLActivity.java"
 grep -q '64L \* 1024 \* 1024' "$work/src/SDLActivity.java"
-javac --release 11 -nowarn -classpath "$jar" -d "$work/classes" \
-    "$work"/src/*.java "$here"/java/org/hyprism/game/*.java 2>&1 | grep -v '^Note:' || true
+# Do not hide compiler failures: a partial class directory can otherwise be packaged.
+if ! javac --release 11 -nowarn -classpath "$jar" -d "$work/classes" \
+    "$work"/src/*.java "$here"/java/org/hyprism/game/*.java >"$work/javac.log" 2>&1; then
+    cat "$work/javac.log" >&2
+    exit 1
+fi
+cat "$work/javac.log"
+test -s "$work/classes/org/hyprism/game/HytaleActivity.class"
+test -s "$work/classes/org/hyprism/game/GameSettingsPanel.class"
 "$tools/d8" --release --lib "$jar" --min-api 30 --output "$work/dex" $(find "$work/classes" -name '*.class')
 # Target SDK 28: newer targets forbid executing files from the app's data
 # directory, and the client starts the local world server as a Java process.
@@ -35,7 +42,8 @@ rm -f "$work/assets/icons/README.md"
 
 cp "$work/dex/classes.dex" "$work/stage/"
 cp "$root/build/sdl/libSDL3.so" "$root/out/libmain.so" "$work/stage/lib/arm64-v8a/"
-strip="$(ls -d "$(ls -d "$sdk/ndk/"* | sort -V | tail -1)/toolchains/llvm/prebuilt/"*/bin | head -1)/llvm-strip"
+ndk="${ANDROID_NDK_HOME:-$(ls -d "$sdk/ndk/"* | sort -V | tail -1)}"
+strip="$(ls -d "$ndk/toolchains/llvm/prebuilt/"*/bin | head -1)/llvm-strip"
 "$strip" --strip-debug -o "$work/stage/lib/arm64-v8a/libmobileglues.so" "$root/build/mobileglues/libmobileglues.so"
 "$strip" --strip-debug -o "$work/stage/lib/arm64-v8a/libopenal.so" "$root/build/openal/libopenal.so"
 (cd "$work/stage" && zip -qr "$work/base.apk" classes.dex lib)
