@@ -168,7 +168,7 @@ final class ServerSetup {
         File target = new File(files, "java");
         try (InputStream in = context.getAssets().open("java")) {
             byte[] wanted = readAll(in);
-            if (target.isFile() && Arrays.equals(Files.readAllBytes(target.toPath()), wanted))
+            if (target.isFile() && target.canExecute() && Arrays.equals(Files.readAllBytes(target.toPath()), wanted))
                 return;
             File tmp = new File(files, "java.tmp");
             Files.write(tmp.toPath(), wanted);
@@ -185,11 +185,11 @@ final class ServerSetup {
     private void patchServerJar() throws IOException {
         File original = new File(game, "Server/HytaleServer.jar");
         if (!original.isFile())
-            return;
+            throw new IOException("Local server JAR is missing from this game instance");
         File patched = patchedJar();
         File stampFile = new File(files, "server/HytaleServer.jar.stamp");
         String stamp = original.getPath() + " " + original.length() + " " + original.lastModified() + " " + apkStamp();
-        if (patched.isFile() && stamp.equals(readText(stampFile)))
+        if (patched.isFile() && patched.length() > 0 && stamp.equals(readText(stampFile)))
             return;
         progress.report("Adaptando o servidor do jogo para Android…");
         long start = System.currentTimeMillis();

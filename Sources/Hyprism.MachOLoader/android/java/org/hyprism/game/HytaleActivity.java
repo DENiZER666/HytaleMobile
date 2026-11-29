@@ -283,7 +283,10 @@ public class HytaleActivity extends SDLActivity {
      * region would stay and the server would generate it during play. Remove any that was left.
      */
     private void clearLeftoverPregeneration() {
-        File[] saves = new File(getExternalFilesDir(null), "UserData/Saves").listFiles();
+        String dir = getIntent() == null ? null : getIntent().getStringExtra(GAME_DIR_EXTRA);
+        File root = dir == null ? getExternalFilesDir(null) : new File(dir);
+        if (root == null) return;
+        File[] saves = new File(root, "UserData/Saves").listFiles();
         if (saves == null)
             return;
         for (File save : saves) {
@@ -291,16 +294,7 @@ public class HytaleActivity extends SDLActivity {
             try {
                 if (!config.isFile())
                     continue;
-                String text = new String(Files.readAllBytes(config.toPath()), java.nio.charset.StandardCharsets.UTF_8);
-                if (!text.contains("PregenerateRegion"))
-                    continue;
-                org.json.JSONObject json = new org.json.JSONObject(text);
-                org.json.JSONObject chunk = json.optJSONObject("ChunkConfig");
-                if (chunk != null) {
-                    chunk.remove("PregenerateRegion");
-                    Files.write(config.toPath(), json.toString(2).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    Log.i("HytaleHost", "removed a leftover pre-generation region from " + save.getName());
-                }
+                PregenerateActivity.restoreOwnedRegion(config);
             } catch (Exception e) {
                 Log.w("HytaleHost", "could not check " + config + ": " + e);
             }

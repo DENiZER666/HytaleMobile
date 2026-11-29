@@ -55,6 +55,9 @@ public sealed partial class MainView
             report.Add("Server: " + (Directory.Exists(Path.Combine(root, "Server")) ? "OK" : ServerText("Missing", "Отсутствует")));
             using var storage = new global::Android.OS.StatFs(root);
             report.Add(ServerText("Free storage: ", "Свободно: ") + $"{storage.AvailableBytes / 1073741824.0:F1} GiB");
+            report.Add(ServerText("Java runtime: ", "Среда Java: ") + (File.Exists(Path.Combine(files, "jdk/bin/java")) ? "OK" : ServerText("Missing", "Отсутствует")));
+            report.Add(ServerText("Adapted server JAR: ", "Адаптированный сервер JAR: ") + (File.Exists(Path.Combine(files, "server/HytaleServer.jar")) ? "OK" : ServerText("Missing", "Отсутствует")));
+            report.Add(ServerText("Server GC log: ", "Журнал памяти сервера: ") + (File.Exists(Path.Combine(files, "server-gc.log")) ? ServerText("Present", "Есть") : ServerText("Not available", "Отсутствует")));
             var phasePath = Path.Combine(files, "mobile-launch-phase");
             if (File.Exists(phasePath))
             {

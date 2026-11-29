@@ -45,6 +45,11 @@ public class SetupActivity extends Activity {
 
         String gameDir = getIntent() != null ? getIntent().getStringExtra(HytaleActivity.GAME_DIR_EXTRA) : null;
         instanceDirectory = gameDir == null ? getExternalFilesDir(null) : new java.io.File(gameDir);
+        if (HytaleActivity.isRunning() || PregenerateActivity.isPreparing()) {
+            spinner.setVisibility(ProgressBar.GONE);
+            status.setText(loc("Game or world preparation is already active.", "Игра или подготовка мира уже запущена.", "Jogo ou preparação já em execução."));
+            return;
+        }
         ServerSetup setup = new ServerSetup(this, message -> runOnUiThread(() -> status.setText(message)), gameDir);
         if (!setup.client().isFile()) {
             spinner.setVisibility(ProgressBar.GONE);
@@ -67,6 +72,7 @@ public class SetupActivity extends Activity {
                 writePhase("server_prepared");
                 java.io.File world = worldToPregenerate();
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (world != null)
                         pregenerate(world);
                     else
@@ -116,14 +122,16 @@ public class SetupActivity extends Activity {
                     java.nio.file.Files.write(saved.toPath(), String.valueOf(current).getBytes());
             } else if (saved.exists()) {
                 wanted = Integer.parseInt(new String(java.nio.file.Files.readAllBytes(saved.toPath())).trim());
-                saved.delete();
             } else {
                 return;
             }
-            if (wanted == current)
+            if (wanted == current) {
+                if (height == 0) java.nio.file.Files.deleteIfExists(saved.toPath());
                 return;
+            }
             json = m.replaceFirst(java.util.regex.Matcher.quoteReplacement(m.group(1) + wanted));
-            java.nio.file.Files.write(settings.toPath(), json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            PregenerateActivity.atomicWrite(settings, json);
+            if (height == 0) java.nio.file.Files.deleteIfExists(saved.toPath());
             Log.i("HytaleSetup", "render scale " + current + "% -> " + wanted + "%");
         } catch (Exception e) {
             Log.w("HytaleSetup", "could not set the render scale: " + e);

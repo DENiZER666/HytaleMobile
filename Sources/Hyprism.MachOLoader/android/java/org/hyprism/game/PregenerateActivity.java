@@ -55,7 +55,11 @@ public class PregenerateActivity extends Activity {
     private TextView status, detail;
     private ProgressBar bar;
     private LinearLayout sizes;
-    private Process server;
+    private volatile Process server;
+    private static volatile boolean active;
+    private boolean ownsPreparation, destroyed, forcedStop;
+    private Button skipButton;
+    private static final String REGION_MARKER = ".hyprism-region-owner.json";
     private File worldConfig;
     private volatile long lastProgressAt;
     private volatile int done, total;
@@ -99,12 +103,13 @@ public class PregenerateActivity extends Activity {
 
         auto = getIntent() != null && getIntent().getBooleanExtra(AUTO_EXTRA, false);
         if (auto) {
-            autoWorld = new File(getIntent().getStringExtra(WORLD_EXTRA));
+            String requested = getIntent().getStringExtra(WORLD_EXTRA);
+            autoWorld = requested == null ? null : new File(requested);
             sizes.setVisibility(android.view.View.GONE);
-            Button skip = new Button(this);
-            skip.setText("Pular e jogar");
-            skip.setOnClickListener(v -> skip());
-            root.addView(skip);
+            skipButton = new Button(this);
+            skipButton.setText(loc("Skip and play", "Пропустить и играть", "Pular e jogar"));
+            skipButton.setOnClickListener(v -> skip());
+            root.addView(skipButton);
             title.setText("Preparando o mundo novo");
             detail.setText("Gerando 1 × 1 km em volta do personagem: explorar essa área depois fica bem mais leve. "
                 + "Leva alguns minutos. " + chargingHint());
@@ -156,7 +161,7 @@ public class PregenerateActivity extends Activity {
 
     /** The save folder used most recently. */
     private File latestWorld() {
-        File[] saves = new File(files(), "UserData/Saves").listFiles();
+        File[] saves = new File(game(), "UserData/Saves").listFiles();
         File best = null;
         if (saves == null)
             return null;
@@ -170,10 +175,19 @@ public class PregenerateActivity extends Activity {
 
     private void start(int radius, File world) {
         sizes.setVisibility(android.view.View.GONE);
-        if (world == null)
+        if (world == null || HytaleActivity.isRunning() || active) {
+            status.setText(loc("World unavailable or game already running.", "Мир недоступен или игра уже запущена.", "Mundo indisponível ou jogo em execução."));
             return;
+        }
+        active = true;
+        ownsPreparation = true;
         worldConfig = new File(world, "universe/worlds/default/config.json");
         try {
+            File saves = new File(game(), "UserData/Saves").getCanonicalFile();
+            if (!saves.equals(world.getCanonicalFile().getParentFile()) ||
+                !worldConfig.isFile() || Files.isSymbolicLink(worldConfig.toPath()))
+                throw new IOException("Invalid world configuration path");
+            restoreOwnedRegion(worldConfig);
             double[] at = playerPosition(new File(world, "universe/players"));
             setRegion(at[0] - radius, at[1] - radius, at[0] + radius, at[1] + radius);
             status.setText(String.format("Gerando %d × %d m em volta de (%.0f, %.0f)…", radius * 2, radius * 2,
@@ -183,7 +197,16 @@ public class PregenerateActivity extends Activity {
             Log.e(TAG, "could not start", e);
             status.setText("Não deu para começar: " + e.getMessage());
             removeRegion();
+            active = false;
+            ownsPreparation = false;
         }
+    }
+
+    static boolean isPreparing() { return active; }
+
+    private String loc(String en, String ru, String pt) {
+        String language = getResources().getConfiguration().getLocales().get(0).getLanguage();
+        return "ru".equals(language) ? ru : "pt".equals(language) ? pt : en;
     }
 
     private static double[] playerPosition(File players) throws IOException {
@@ -213,24 +236,48 @@ public class PregenerateActivity extends Activity {
         JSONObject region = new JSONObject();
         region.put("Min", new JSONObject().put("X", Math.floor(minX)).put("Y", Math.floor(minZ)));
         region.put("Max", new JSONObject().put("X", Math.ceil(maxX)).put("Y", Math.ceil(maxZ)));
+        if (chunk.has("PregenerateRegion"))
+            throw new IOException("World already has its own PregenerateRegion");
+        File owner = new File(worldConfig.getParentFile(), REGION_MARKER);
+        atomicWrite(owner, region.toString());
         chunk.put("PregenerateRegion", region);
         config.put("ChunkConfig", chunk);
-        Files.write(worldConfig.toPath(), config.toString(2).getBytes(StandardCharsets.UTF_8));
+        atomicWrite(worldConfig, config.toString(2));
+    }
+
+    static void atomicWrite(File path, String value) throws IOException {
+        android.util.AtomicFile file = new android.util.AtomicFile(path);
+        java.io.FileOutputStream stream = file.startWrite();
+        try {
+            stream.write(value.getBytes(StandardCharsets.UTF_8));
+            file.finishWrite(stream);
+        } catch (IOException e) {
+            file.failWrite(stream);
+            throw e;
+        }
+    }
+
+    static void restoreOwnedRegion(File configFile) throws Exception {
+        File owner = new File(configFile.getParentFile(), REGION_MARKER);
+        if (!owner.isFile() || !configFile.isFile()) return;
+        if (Files.isSymbolicLink(owner.toPath()) || Files.isSymbolicLink(configFile.toPath()))
+            throw new IOException("Linked configuration files are not supported");
+        JSONObject recorded = new JSONObject(read(owner));
+        JSONObject config = new JSONObject(read(configFile));
+        JSONObject chunk = config.optJSONObject("ChunkConfig");
+        JSONObject current = chunk == null ? null : chunk.optJSONObject("PregenerateRegion");
+        if (current != null && current.toString().equals(recorded.toString())) {
+            chunk.remove("PregenerateRegion");
+            atomicWrite(configFile, config.toString(2));
+        }
+        // Preserve any region subsequently edited by the user or another tool.
+        Files.deleteIfExists(owner.toPath());
     }
 
     private void removeRegion() {
-        if (worldConfig == null || !worldConfig.isFile())
-            return;
-        try {
-            JSONObject config = new JSONObject(read(worldConfig));
-            JSONObject chunk = config.optJSONObject("ChunkConfig");
-            if (chunk != null && chunk.has("PregenerateRegion")) {
-                chunk.remove("PregenerateRegion");
-                Files.write(worldConfig.toPath(), config.toString(2).getBytes(StandardCharsets.UTF_8));
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "could not clear PregenerateRegion", e);
-        }
+        if (worldConfig == null) return;
+        try { restoreOwnedRegion(worldConfig); }
+        catch (Exception e) { Log.e(TAG, "could not clear owned PregenerateRegion", e); }
     }
 
     private void launchServer(File world) throws IOException {
@@ -261,8 +308,9 @@ public class PregenerateActivity extends Activity {
                         env.put(line.substring(0, eq), line.substring(eq + 1));
                 }
             }
+        env.put("HYPRISM_SERVER_AOT", "0");
         server = pb.start();
-        lastProgressAt = System.currentTimeMillis();
+        lastProgressAt = android.os.SystemClock.elapsedRealtime();
         new Thread(this::readOutput, "pregen-log").start();
         ui.postDelayed(this::watch, 5000);
     }
@@ -275,7 +323,7 @@ public class PregenerateActivity extends Activity {
                 if (m.find()) {
                     done = Integer.parseInt(m.group(1));
                     total = Integer.parseInt(m.group(2));
-                    lastProgressAt = System.currentTimeMillis();
+                    lastProgressAt = android.os.SystemClock.elapsedRealtime();
                     ui.post(this::showProgress);
                 }
                 tail.add(line);
@@ -309,45 +357,67 @@ public class PregenerateActivity extends Activity {
     private void watch() {
         if (server == null || stopping)
             return;
-        long quiet = System.currentTimeMillis() - lastProgressAt;
+        long quiet = android.os.SystemClock.elapsedRealtime() - lastProgressAt;
         if (total > 0 && (done >= total || (done >= total - 100 && quiet > 20000))) {
             stopping = true;
             status.setText("Terminando e salvando…");
-            server.destroy(); // SIGTERM: the server shuts down normally and saves
-            ui.postDelayed(() -> { if (server != null && server.isAlive()) server.destroyForcibly(); }, 90000);
+            requestServerStop();
             return;
+        }
+        if (quiet > 300000) {
+            status.setText(loc("No chunk progress for 5 minutes. You may stop or keep waiting.", "Нет прогресса генерации 5 минут. Можно остановить или продолжить ожидание.", "Sem progresso por 5 minutos."));
         }
         ui.postDelayed(this::watch, 2000);
     }
 
+    private void requestServerStop() {
+        Process process = server;
+        if (process == null || !process.isAlive()) return;
+        process.destroy();
+        ui.postDelayed(() -> {
+            if (server == process && process.isAlive()) {
+                forcedStop = true;
+                process.destroyForcibly();
+            }
+        }, 90000);
+    }
+
     private void finished(int exit, String lastLines) {
         server = null;
-        if (auto) {
-            if (stopping || skipped)
-                mark(autoWorld);
-            if (!stopping && !skipped)
-                Log.w(TAG, "pre-generation stopped early (" + exit + "): " + lastLines);
+        active = false;
+        ownsPreparation = false;
+        if (destroyed || isFinishing()) return;
+        boolean completed = total > 0 && done >= total && !forcedStop &&
+            (exit == 0 || (stopping && exit == 143));
+        boolean safeSkip = skipped && !forcedStop && (exit == 0 || exit == 143);
+        if (auto && (completed || safeSkip)) {
+            if (autoWorld != null) mark(autoWorld);
             startGame();
             return;
         }
-        if (stopping) {
+        if (completed) {
             mark(worldConfig.getParentFile().getParentFile().getParentFile().getParentFile());
             bar.setProgress(1000);
-            status.setText("Pronto! A área está gerada. Pode abrir o jogo.");
-            detail.setText(total + " chunks gerados.");
+            status.setText(loc("Generation complete.", "Генерация завершена.", "Geração concluída."));
+            detail.setText(total + " chunks");
         } else {
-            status.setText("O servidor parou antes de terminar (código " + exit + ").");
-            detail.setText(lastLines);
+            status.setText(loc("Server stopped; generation not confirmed.", "Сервер остановился; завершение генерации не подтверждено.", "Servidor parou; geração não confirmada.") + " (" + exit + ")");
+            detail.setText(loc("World retained. Return to the launcher or skip generation.", "Мир сохранён на диске. Вернитесь в лаунчер или пропустите генерацию.", "Volte ao launcher ou pule a geração."));
+            if (skipButton != null) skipButton.setEnabled(true);
+            Log.w(TAG, "pre-generation ended with code " + exit);
         }
     }
 
-    /** Skips the pre-generation of this new world for good and opens the game. */
+    /** An explicit skip stops the server before starting the game. */
     private void skip() {
+        if (destroyed || (active && !ownsPreparation)) return;
         skipped = true;
-        if (server != null && server.isAlive()) {
-            status.setText("Salvando o que já foi gerado…");
-            server.destroy(); // finished() opens the game once it has saved
-        } else {
+        if (server != null) {
+            stopping = true;
+            if (skipButton != null) skipButton.setEnabled(false);
+            status.setText(loc("Stopping and saving…", "Остановка и сохранение…", "Salvando…"));
+            requestServerStop();
+        } else if (!active && autoWorld != null) {
             removeRegion();
             mark(autoWorld);
             startGame();
@@ -375,9 +445,10 @@ public class PregenerateActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (server != null && server.isAlive()) {
+        destroyed = true;
+        if (ownsPreparation && server != null && server.isAlive()) {
             stopping = true;
-            server.destroy();
+            requestServerStop();
         }
         super.onDestroy();
     }
