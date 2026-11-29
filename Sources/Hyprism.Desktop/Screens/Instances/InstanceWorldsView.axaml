@@ -16,7 +16,7 @@ SPDX-License-Identifier: GPL-3.0-only
     <Grid RowDefinitions="Auto,*" RowSpacing="6">
     <StackPanel Spacing="5">
       <Button Classes="managerAction" MinHeight="44" HorizontalAlignment="Left"
-              Click="OnImportWorldClicked" IsEnabled="{Binding CanDeleteWorld}">
+              Click="OnImportWorldClicked" IsEnabled="{Binding CanImportWorld}">
         <TextBlock Text="{Binding WorldImportLabel}"/>
       </Button>
       <TextBlock Text="{Binding WorldBackupStatus}" TextWrapping="Wrap" Classes="muted" />

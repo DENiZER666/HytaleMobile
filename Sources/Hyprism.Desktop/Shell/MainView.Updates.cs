@@ -14,7 +14,7 @@ public sealed partial class MainView
 {
     private const string UpdateRepo = "DENiZER666/HytaleMobile";
     private const long MaxApkBytes = 512L * 1024 * 1024;
-    private static readonly HttpClient UpdateHttp = new() { Timeout = TimeSpan.FromSeconds(60) };
+    private static readonly HttpClient UpdateHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
     private sealed record MobileRelease(Uri Apk, long VersionCode, string VersionName, string Sha256, long Size, string Notes);
     private MobileRelease? _mobileRelease;
 
@@ -116,6 +116,9 @@ public sealed partial class MainView
         {
             var context = global::Android.App.Application.Context;
             var cache = context.CacheDir!.AbsolutePath;
+            using var storageStats = new global::Android.OS.StatFs(cache);
+            if (storageStats.AvailableBytes < release.Size + 32L * 1024 * 1024)
+                throw new IOException("Insufficient space for APK");
             temp = Path.Combine(cache, "update-" + Guid.NewGuid().ToString("N") + ".apk");
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
             var token = timeout.Token;

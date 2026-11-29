@@ -4071,6 +4071,7 @@ public sealed partial class InstancesViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanRunManagedInstanceAction));
         OnPropertyChanged(nameof(CanDeleteManagedInstance));
         OnPropertyChanged(nameof(CanDeleteWorld));
+        OnPropertyChanged(nameof(CanImportWorld));
         OnPropertyChanged(nameof(CanEditManagedInstance));
     }
 

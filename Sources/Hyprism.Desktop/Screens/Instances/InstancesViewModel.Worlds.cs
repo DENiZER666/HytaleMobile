@@ -30,6 +30,7 @@ public sealed partial class InstancesViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanDeleteWorld))]
+    [NotifyPropertyChangedFor(nameof(CanImportWorld))]
     private bool _isDeletingWorld;
 
     public string WorldOpenFolderLabel => _localizer["common.openFolder"];
@@ -45,16 +46,16 @@ public sealed partial class InstancesViewModel
     public string WorldBackupLabel => WorldText("Back up world", "Создать резервную копию");
     public string WorldImportLabel => WorldText("Import world ZIP", "Импорт мира из ZIP");
     public string WorldDuplicateLabel => WorldText("Duplicate world", "Дублировать мир");
-    public bool CanDeleteWorld => !IsManagedInstanceRunning && !IsDeletingWorld && !IsBackingUpWorld;
-    public bool CanImportWorld => CanDeleteWorld && !IsGameRunning &&
+    public bool CanDeleteWorld => !IsManagedInstanceRunning && !IsGameRunning && !IsDeletingWorld && !IsBackingUpWorld &&
         _managedInstance is { IsInstalled: true } instance && !IsInstanceBusy(instance.Id);
+    public bool CanImportWorld => CanDeleteWorld;
 
     public async Task ImportWorldArchiveAsync(Stream input, string fileName)
     {
         if (!CanImportWorld || _managedInstance is not { } instance) return;
         var instancePath = _instances.GetInstancePathById(instance.Id);
         if (string.IsNullOrWhiteSpace(instancePath)) return;
-        await RunWorldImportAsync(instance.Id, instancePath, async () =>
+        await RunWorldImportAsync(instance.Id, async () =>
         {
             return await Task.Run(() => RestoreWorldArchive(input, instancePath, Path.GetFileNameWithoutExtension(fileName)));
         });
@@ -66,7 +67,7 @@ public sealed partial class InstancesViewModel
             GetWorldFolderPath(world) is not { } source) return;
         var instancePath = _instances.GetInstancePathById(instance.Id);
         if (string.IsNullOrWhiteSpace(instancePath)) return;
-        await RunWorldImportAsync(instance.Id, instancePath, () => Task.Run(() =>
+        await RunWorldImportAsync(instance.Id, () => Task.Run(() =>
         {
             var temporary = Path.Combine(instancePath, "UserData", ".world-copy-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(temporary);
@@ -80,7 +81,7 @@ public sealed partial class InstancesViewModel
         }));
     }
 
-    private async Task RunWorldImportAsync(string instanceId, string instancePath, Func<Task<string>> action)
+    private async Task RunWorldImportAsync(string instanceId, Func<Task<string>> action)
     {
         IsBackingUpWorld = true;
         OnPropertyChanged(nameof(CanImportWorld));
@@ -110,6 +111,9 @@ public sealed partial class InstancesViewModel
         const int maxEntries = 200000;
         var userData = Path.Combine(instancePath, "UserData");
         var saves = Path.Combine(userData, "Saves");
+        Directory.CreateDirectory(userData);
+        if ((File.GetAttributes(userData) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("User data directory must not be a symbolic link.");
         Directory.CreateDirectory(saves);
         if ((File.GetAttributes(userData) & FileAttributes.ReparsePoint) != 0 ||
             (File.GetAttributes(saves) & FileAttributes.ReparsePoint) != 0)
@@ -245,7 +249,8 @@ public sealed partial class InstancesViewModel
     private static string CreateWorldBackup(string source, string destinationDirectory)
     {
         Directory.CreateDirectory(destinationDirectory);
-        if ((File.GetAttributes(destinationDirectory) & FileAttributes.ReparsePoint) != 0)
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(destinationDirectory) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("Backup directory must not be a symbolic link.");
         var safeName = string.Concat(Path.GetFileName(source).Select(c =>
             Path.GetInvalidFileNameChars().Contains(c) || c == ':' || c == '\\' ? '_' : c));
@@ -339,11 +344,12 @@ public sealed partial class InstancesViewModel
     [RelayCommand]
     private async Task ConfirmWorldDeletionAsync()
     {
-        if (!CanDeleteWorld || PendingWorldDeletion is not { } world)
+        if (!CanDeleteWorld || PendingWorldDeletion is not { } world || _managedInstance is not { } instance)
             return;
         IsDeletingWorld = true;
         InstanceContentError = string.Empty;
-        var instanceId = _managedInstance?.Id;
+        var instanceId = instance.Id;
+        BeginInstanceActivity(instanceId);
         try
         {
             if (GetWorldFolderPath(world) is { } path)
@@ -363,6 +369,7 @@ public sealed partial class InstancesViewModel
         finally
         {
             IsDeletingWorld = false;
+            EndInstanceActivity(instanceId);
         }
     }
 

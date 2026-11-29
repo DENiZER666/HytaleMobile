@@ -66,7 +66,16 @@ internal sealed class AndroidGameHost : IExternalGameHost
         {
             // A folder from an older launcher held only a marker file and Meta.json.
             if (Directory.Exists(root) && link.LinkTarget is null)
-                Directory.Delete(root, recursive: true);
+            {
+                // Never recursively remove a real instance directory during startup.
+                // A previous install may have saved worlds or mods here.
+                if (Directory.EnumerateFileSystemEntries(root).Any())
+                {
+                    Logger.Warning("Android", "Existing instance directory retained; automatic migration would risk deleting data.");
+                    return;
+                }
+                Directory.Delete(root, recursive: false);
+            }
             else if (link.LinkTarget is not null)
                 File.Delete(root);
             Directory.CreateSymbolicLink(root, gameFiles);
