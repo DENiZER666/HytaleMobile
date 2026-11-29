@@ -51,6 +51,7 @@ internal static class TokenStore
         if (!File.Exists(filePath)) return null;
         try
         {
+            RestrictPermissions(filePath);
             var json = File.ReadAllText(filePath);
             return JsonSerializer.Deserialize<HytaleAuthSession>(json, JsonDefaults.CaseInsensitive);
         }
@@ -84,15 +85,47 @@ internal static class TokenStore
     public static void Write(string filePath, HytaleAuthSession session)
     {
         var json = JsonSerializer.Serialize(session, JsonDefaults.Indented);
-        var tempPath = filePath + ".tmp";
-        using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var writer = new StreamWriter(stream))
+        var tempPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            writer.Write(json);
-            writer.Flush();
-            stream.Flush(flushToDisk: true);
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None
+            };
+            if (!OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var stream = new FileStream(tempPath, options))
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(tempPath, filePath, overwrite: true);
+            RestrictPermissions(filePath);
         }
-        File.Move(tempPath, filePath, overwrite: true);
+        finally
+        {
+            try { File.Delete(tempPath); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static void RestrictPermissions(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        try
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            Logger.Warning("TokenStore", "Unable to restrict session file permissions on this filesystem");
+        }
     }
 
     /// <summary>

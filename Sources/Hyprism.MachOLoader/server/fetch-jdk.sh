@@ -16,7 +16,10 @@ curl -fsS "$repo/dists/stable/main/binary-aarch64/Packages" -o build/termux/Pack
 rm -rf build/termux/root && mkdir -p build/termux/root
 for p in openjdk-25 libandroid-shmem libandroid-spawn zlib; do
     f=$(awk -v p="$p" '$1=="Package:"{cur=$2} $1=="Filename:" && cur==p{print $2; exit}' build/termux/Packages)
-    curl -fsS "$repo/$f" -o "build/termux/$p.deb"
+    hash=$(awk -v p="$p" '$1=="Package:"{cur=$2} $1=="SHA256:" && cur==p{print $2; exit}' build/termux/Packages)
+    [ -n "$f" ] && [ -n "$hash" ] || { echo "Missing package or digest for $p" >&2; exit 1; }
+    curl --proto '=https' --proto-redir '=https' -fsS "$repo/$f" -o "build/termux/$p.deb"
+    printf '%s  %s\n' "$hash" "build/termux/$p.deb" | sha256sum -c -
     t=$(mktemp -d)
     (cd "$t" && bsdtar -xf "$OLDPWD/build/termux/$p.deb" 2>/dev/null || (cd "$t" && ar x "$OLDPWD/build/termux/$p.deb"))
     tar -xf "$t"/data.tar.* -C build/termux/root

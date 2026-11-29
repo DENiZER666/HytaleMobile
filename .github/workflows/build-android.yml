@@ -157,6 +157,14 @@ jobs:
           printf 'Version code: %s\nVersion name: 1.1.%s\nRun: %s\n' "$((100 + GITHUB_RUN_NUMBER))" "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ID" > dist/BUILD-INFO.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging dist/HytaleMobile-ARM64.apk > dist/APK-METADATA.txt
           grep -F "package: name='org.hyprism.game'" dist/APK-METADATA.txt
+          if grep -q '^application-debuggable' dist/APK-METADATA.txt; then
+            echo "::error::Release APK is debuggable"; exit 1
+          fi
+          unzip -Z1 dist/HytaleMobile-ARM64.apk | grep -Fx 'assets/runtime.sha256'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions dist/HytaleMobile-ARM64.apk > dist/APK-PERMISSIONS.txt
+          if grep -E "android\.permission\.(READ_SMS|SEND_SMS|RECEIVE_SMS|READ_CONTACTS|WRITE_CONTACTS|RECORD_AUDIO|CAMERA|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|REQUEST_INSTALL_PACKAGES|MANAGE_EXTERNAL_STORAGE)'" dist/APK-PERMISSIONS.txt; then
+            echo "::error::Unexpected sensitive permission"; exit 1
+          fi
           python3 - <<'PY'
           import hashlib, json, os
           from pathlib import Path

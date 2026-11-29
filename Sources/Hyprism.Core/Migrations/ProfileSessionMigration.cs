@@ -65,7 +65,7 @@ public sealed class ProfileSessionMigration
             }
 
             Directory.CreateDirectory(profileFolder);
-            File.Copy(legacyPath, destinationPath);
+            TokenStore.Write(destinationPath, session);
             profile.IsOfficial = true;
             File.WriteAllText(profilesPath, JsonSerializer.Serialize(profiles, JsonDefaults.CaseInsensitiveIndented));
             File.Delete(legacyPath);

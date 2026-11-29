@@ -921,9 +921,9 @@ public sealed class InstanceSectionRenderTests
         var openTask = viewModel.SelectModCatalogPreviewCommand.ExecuteAsync(
             viewModel.ModCatalogItems[0]);
         Assert.True(viewModel.IsModCatalogPreviewFilesSkeletonVisible);
-        filesGate.SetResult();
-        await openTask;
 
+        // Keep the mocked request blocked while checking the loading UI. Otherwise a slow
+        // CI runner can observe the completed animation instead of the loading state.
         Assert.True(viewModel.IsModCatalogPreviewFilesSkeletonVisible);
         Assert.False(viewModel.IsModCatalogPreviewFilesContentVisible);
         window.UpdateLayout();
@@ -943,7 +943,10 @@ public sealed class InstanceSectionRenderTests
             window.CaptureRenderedFrame()!.Save(skeletonPreviewPath, PngBitmapEncoderOptions.Default);
         }
 
-        await WaitUntilAsync(() => viewModel.IsModCatalogPreviewFilesContentVisible);
+        filesGate.TrySetResult();
+        await openTask;
+        await WaitUntilAsync(() => viewModel.IsModCatalogPreviewFilesContentVisible &&
+            !viewModel.IsModCatalogPreviewFilesSkeletonVisible);
         Assert.False(viewModel.IsModCatalogPreviewFilesSkeletonVisible);
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();

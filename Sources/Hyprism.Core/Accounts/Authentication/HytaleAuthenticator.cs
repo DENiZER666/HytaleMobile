@@ -139,7 +139,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
             // The page can be finished in a browser on another machine when its 127.0.0.1 port reaches this
             // listener (on Android: adb forward tcp:PORT tcp:PORT), for a browser that fails the site's bot check.
             // The URL carries no secret: the code it returns is useless without this process's PKCE verifier.
-            Logger.Info("HytaleAuth", $"Callback port {port}, authorization page: {authUrl}");
+            Logger.Info("HytaleAuth", $"OAuth callback listener started on port {port}");
             var authorizationUri = new Uri(authUrl, UriKind.Absolute);
             if (!await authorizationUriPresenter(authorizationUri, cancellationToken))
             {
@@ -480,7 +480,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    Logger.Error("HytaleAuth", $"Token exchange failed ({response.StatusCode}): {json}");
+                    Logger.Error("HytaleAuth", $"Token exchange failed ({response.StatusCode})");
                     return null;
                 }
 
@@ -539,7 +539,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
 
             if (!response.IsSuccessStatusCode)
             {
-                Logger.Error("HytaleAuth", $"Profile fetch failed ({response.StatusCode}): {json}");
+                Logger.Error("HytaleAuth", $"Profile fetch failed ({response.StatusCode})");
                 throw new HytaleAuthException("profile_fetch_failed", $"HTTP {response.StatusCode}");
             }
 
@@ -583,7 +583,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
 
             if (!response.IsSuccessStatusCode)
             {
-                Logger.Warning("HytaleAuth", $"Game session creation failed ({response.StatusCode}): {json}");
+                Logger.Warning("HytaleAuth", $"Game session creation failed ({response.StatusCode})");
                 return null;
             }
 
@@ -848,7 +848,7 @@ public class HytaleAuthenticator : IHytaleAuthenticator
 
             if (!response.IsSuccessStatusCode)
             {
-                Logger.Error("HytaleAuth", $"Token refresh failed ({response.StatusCode}): {json}");
+                Logger.Error("HytaleAuth", $"Token refresh failed ({response.StatusCode})");
                 // OAuth answers 400 (invalid_grant) or 401 for a refresh token it no longer accepts.
                 return response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized
                     ? RefreshOutcome.Rejected

@@ -21,7 +21,8 @@ folder, and the game starts its local world server with the Java runtime extract
       android:appCategory="game"
       android:hardwareAccelerated="true"
       android:extractNativeLibs="true"
-      android:debuggable="true">
+      android:debuggable="false"
+      android:allowBackup="false">
     <activity android:name="org.hyprism.game.SetupActivity"
         android:process=":game"
         android:exported="false"
