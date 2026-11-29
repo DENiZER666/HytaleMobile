@@ -10,6 +10,8 @@ import android.os.PowerManager;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntSupplier;
+import java.util.function.IntConsumer;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -157,6 +159,28 @@ final class GameSettingsPanel extends FrameLayout {
                 pad.reloadSettings();
             }), false);
 
+        row(loc("Sensibilidade da câmera", "Чувствительность камеры"),
+            loc("Ajusta a velocidade do olhar por toque.", "Скорость поворота камеры при движении пальца."),
+            percentSlider(25, 200, () -> GameSettings.cameraSensitivity(activity),
+                value -> GameSettings.setCameraSensitivity(activity, value)), true);
+        row(loc("Zona morta do analógico", "Мёртвая зона стика"),
+            loc("Ignora pequenos movimentos do analógico virtual.", "Игнорирует небольшие отклонения виртуального стика."),
+            percentSlider(0, 30, () -> GameSettings.stickDeadzone(activity),
+                value -> GameSettings.setStickDeadzone(activity, value)), true);
+        row(loc("Inverter câmera vertical", "Инверсия камеры по вертикали"),
+            loc("Inverte o movimento vertical do olhar.", "Меняет направление вертикального поворота камеры."),
+            toggle(() -> GameSettings.invertCameraY(activity), on -> {
+                GameSettings.setInvertCameraY(activity, on);
+                pad.reloadSettings();
+            }), false);
+        Button resetTouch = button(loc("Restaurar sensibilidade padrão", "Сбросить чувствительность и мёртвую зону"), false);
+        resetTouch.setOnClickListener(v -> {
+            GameSettings.resetTouchTuning(activity);
+            pad.reloadSettings();
+            refreshAll();
+        });
+        card.addView(resetTouch);
+
         SeekBar size = new SeekBar(activity);
         size.setMax(100); // 60% to 160%
         size.setProgress(Math.round((GameSettings.controlSize(activity) - 0.6f) * 100));
@@ -291,6 +315,38 @@ final class GameSettingsPanel extends FrameLayout {
     }
 
     // ---- small view helpers ---------------------------------------------------------------------
+
+    private View percentSlider(int min, int max, IntSupplier current, IntConsumer change) {
+        LinearLayout layout = new LinearLayout(activity);
+        layout.setOrientation(LinearLayout.HORIZONTAL);
+        layout.setGravity(Gravity.CENTER_VERTICAL);
+        SeekBar bar = new SeekBar(activity);
+        bar.setMax(max - min);
+        TextView value = text("", 14, TEXT, true);
+        value.setMinWidth(dp(55));
+        value.setGravity(Gravity.END);
+        layout.addView(bar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        layout.addView(value);
+        Runnable refresh = () -> {
+            int n = current.getAsInt();
+            bar.setProgress(n - min);
+            value.setText(n + "%");
+        };
+        toggleRefreshers.add(refresh);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar slider, int progress, boolean fromUser) {
+                value.setText((min + progress) + "%");
+                if (fromUser) {
+                    change.accept(min + progress);
+                    pad.reloadSettings();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar slider) { }
+            @Override public void onStopTrackingTouch(SeekBar slider) { }
+        });
+        refresh.run();
+        return layout;
+    }
 
     private interface OnChange {
         void changed(boolean on);

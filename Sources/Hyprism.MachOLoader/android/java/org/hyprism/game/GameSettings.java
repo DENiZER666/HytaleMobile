@@ -51,6 +51,34 @@ final class GameSettings {
         return Math.max(0.6f, Math.min(1.6f, prefs(c).getFloat("controlSize", 1f)));
     }
 
+    static int cameraSensitivity(Context c) {
+        return Math.max(25, Math.min(200, prefs(c).getInt("cameraSensitivity", 100)));
+    }
+
+    static int stickDeadzone(Context c) {
+        return Math.max(0, Math.min(30, prefs(c).getInt("stickDeadzone", 0)));
+    }
+
+    static boolean invertCameraY(Context c) {
+        return prefs(c).getBoolean("invertCameraY", false);
+    }
+
+    static void setCameraSensitivity(Context c, int value) {
+        prefs(c).edit().putInt("cameraSensitivity", Math.max(25, Math.min(200, value))).apply();
+    }
+
+    static void setStickDeadzone(Context c, int value) {
+        prefs(c).edit().putInt("stickDeadzone", Math.max(0, Math.min(30, value))).apply();
+    }
+
+    static void setInvertCameraY(Context c, boolean value) {
+        prefs(c).edit().putBoolean("invertCameraY", value).apply();
+    }
+
+    static void resetTouchTuning(Context c) {
+        prefs(c).edit().remove("cameraSensitivity").remove("stickDeadzone").remove("invertCameraY").apply();
+    }
+
     static void setRenderHeight(Context c, int height) {
         prefs(c).edit().putInt("renderHeight", height).apply();
     }

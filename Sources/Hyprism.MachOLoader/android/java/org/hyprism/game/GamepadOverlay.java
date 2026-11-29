@@ -162,6 +162,8 @@ public class GamepadOverlay extends View {
     private final Runnable aimHold = this::aimHoldStart;
     private Runnable onOpenSettings;
     private float controlScale = 1f;
+    private float cameraSensitivity = 1f, stickDeadzone = 0f;
+    private boolean invertCameraY;
     private boolean sprinting, runLocked, inLockZone;
     private float knobDX, knobDY;
     private static final String TAG = "HytalePad";
@@ -229,6 +231,7 @@ public class GamepadOverlay extends View {
         prefs = context.getSharedPreferences("gamepad", Context.MODE_PRIVATE);
         controlScale = GameSettings.controlSize(context);
         touchAim = GameSettings.touchAim(context);
+        loadTouchTuning();
         loadLayout();
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(2 * getResources().getDisplayMetrics().density);
@@ -307,7 +310,14 @@ public class GamepadOverlay extends View {
     void reloadSettings() {
         controlScale = GameSettings.controlSize(getContext());
         touchAim = GameSettings.touchAim(getContext());
+        loadTouchTuning();
         invalidate();
+    }
+
+    private void loadTouchTuning() {
+        cameraSensitivity = GameSettings.cameraSensitivity(getContext()) / 100f;
+        stickDeadzone = GameSettings.stickDeadzone(getContext()) / 100f;
+        invertCameraY = GameSettings.invertCameraY(getContext());
     }
 
     /** Opens the layout editor (from the panel), turning the pad on first if it was off. */
@@ -738,8 +748,12 @@ public class GamepadOverlay extends View {
         }
         stickX = stickOriginX + dx;
         stickY = stickOriginY + dy;
-        nativeAxis(LEFT_X, clamp(dx / max));
-        nativeAxis(LEFT_Y, clamp(dy / max));
+        float magnitude = Math.min(1f, len / max);
+        float output = magnitude <= stickDeadzone ? 0f
+            : (magnitude - stickDeadzone) / (1f - stickDeadzone);
+        float gain = magnitude > 0f ? output / magnitude : 0f;
+        nativeAxis(LEFT_X, clamp(dx / max * gain));
+        nativeAxis(LEFT_Y, clamp(dy / max * gain));
         if (debug)
             Log.v(TAG, "stick dx=" + (int) dx + " dy=" + (int) dy + " sprint=" + sprinting + " zone=" + zone);
     }
@@ -747,9 +761,9 @@ public class GamepadOverlay extends View {
     // A swipe turns the camera: the finger speed becomes a right stick deflection
     // that falls back to zero shortly after the finger stops.
     private void look(float[] prev, float x, float y) {
-        float scale = getHeight() * 0.02f;
-        nativeAxis(RIGHT_X, clamp((x - prev[0]) / scale));
-        nativeAxis(RIGHT_Y, clamp((y - prev[1]) / scale));
+        float scale = Math.max(1f, getHeight() * 0.02f);
+        nativeAxis(RIGHT_X, clamp((x - prev[0]) / scale * cameraSensitivity));
+        nativeAxis(RIGHT_Y, clamp((y - prev[1]) / scale * cameraSensitivity * (invertCameraY ? -1f : 1f)));
         handler.removeCallbacks(lookStop);
         handler.postDelayed(lookStop, 50);
     }
