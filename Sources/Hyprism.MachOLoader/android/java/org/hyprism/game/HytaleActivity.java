@@ -31,6 +31,8 @@ public class HytaleActivity extends SDLActivity {
     static final String GAME_DIR_EXTRA = "org.hyprism.game.GAME_DIR";
     private boolean batterySaver;
     private GameSettingsPanel settingsPanel;
+    private PowerManager thermalManager;
+    private PowerManager.OnThermalStatusChangedListener thermalListener;
     private static volatile boolean running;
 
     /** Whether the game is open, so the world must not be pre-generated now. */
@@ -54,6 +56,8 @@ public class HytaleActivity extends SDLActivity {
         batterySaver = GameSettings.batterySaver(this);
         setEnv("HYPRISM_TEXTURE_HALF", GameSettings.halfTextures(this) ? "1" : null);
         setEnv("HYPRISM_SWAP_INTERVAL", null);
+        int limit = GameSettings.frameLimit(this);
+        setEnv("HYPRISM_FRAME_LIMIT", !batterySaver && limit > 0 ? Integer.toString(limit) : null);
         super.onCreate(savedInstanceState);
         running = true;
         clearLeftoverPregeneration();
@@ -119,7 +123,7 @@ public class HytaleActivity extends SDLActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         // A steady 60 Hz beats a 120 Hz panel that drops to 45 under load. HYPRISM_REFRESH=0 leaves it to the system.
-        float hz = 60f;
+        float hz = GameSettings.frameLimit(this);
         try {
             String value = envValue("HYPRISM_REFRESH");
             if (value != null)
@@ -129,7 +133,7 @@ public class HytaleActivity extends SDLActivity {
         }
         if (batterySaver)
             applyBatterySaver();
-        else if (hz > 0) {
+        else {
             WindowManager.LayoutParams attributes = getWindow().getAttributes();
             attributes.preferredRefreshRate = hz;
             getWindow().setAttributes(attributes);
@@ -141,12 +145,16 @@ public class HytaleActivity extends SDLActivity {
         if (power.isPowerSaveMode())
             Toast.makeText(this, "Battery saver is on: Hytale will run much slower. Turn it off for smooth play.",
                 Toast.LENGTH_LONG).show();
-        power.addThermalStatusListener(getMainExecutor(), status -> {
+        if (android.os.Build.VERSION.SDK_INT < 29)
+            return;
+        thermalManager = power;
+        thermalListener = status -> {
             Log.i("HytaleHost", "thermal status " + status);
             if (status >= PowerManager.THERMAL_STATUS_SEVERE)
                 Toast.makeText(this, "The phone is hot and slowing down. Let it cool for a moment.",
                     Toast.LENGTH_SHORT).show();
-        });
+        };
+        power.addThermalStatusListener(getMainExecutor(), thermalListener);
     }
 
     /**
@@ -199,6 +207,8 @@ public class HytaleActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         running = false;
+        if (android.os.Build.VERSION.SDK_INT >= 29 && thermalManager != null && thermalListener != null)
+            thermalManager.removeThermalStatusListener(thermalListener);
         super.onDestroy();
     }
 

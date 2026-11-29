@@ -12,6 +12,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#ifdef HYPRISM_MACHO_LIBRARY
+#include <jni.h>
+#endif
 
 #include "macho.h"
 
@@ -260,6 +265,66 @@ static SDL_FunctionPointer w_GL_GetProcAddress(const char *proc)
 // interval between buffer swaps, and how long SDL_GL_SwapWindow blocked (waiting for the GPU or vsync).
 void gl_tune_frame(void);
 
+#ifdef HYPRISM_MACHO_LIBRARY
+static atomic_int g_frame_fps10, g_gpu_ready;
+static atomic_llong g_fps_updated_ns;
+static char g_gpu[160];
+
+static long long monotonic_ns(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (long long)now.tv_sec * 1000000000LL + now.tv_nsec;
+}
+
+JNIEXPORT jint JNICALL Java_org_hyprism_game_GameSettingsPanel_nativeFps10(JNIEnv *env, jclass cls)
+{
+    long long stamp = atomic_load(&g_fps_updated_ns);
+    return stamp && monotonic_ns() - stamp < 4000000000LL ? atomic_load(&g_frame_fps10) : 0;
+}
+
+JNIEXPORT jstring JNICALL Java_org_hyprism_game_GameSettingsPanel_nativeRenderer(JNIEnv *env, jclass cls)
+{
+    return (*env)->NewStringUTF(env, atomic_load(&g_gpu_ready) ? g_gpu : "");
+}
+
+static void capture_renderer(void)
+{
+    if (atomic_load(&g_gpu_ready))
+        return;
+    REAL(SDL_GL_GetProcAddress);
+    const unsigned char *(*get_string)(unsigned int) =
+        (void *)real_SDL_GL_GetProcAddress("glGetString");
+    const unsigned char *renderer = get_string ? get_string(0x1F01) : NULL;
+    if (renderer && *renderer) {
+        snprintf(g_gpu, sizeof g_gpu, "%s", (const char *)renderer);
+        for (char *p = g_gpu; *p; ++p)
+            if ((unsigned char)*p < 32 || (unsigned char)*p > 126) *p = '?';
+        atomic_store(&g_gpu_ready, 1);
+    }
+}
+
+static void limit_frame_rate(void)
+{
+    static int limit = -1;
+    static long long previous_ns;
+    if (limit < 0) {
+        const char *value = getenv("HYPRISM_FRAME_LIMIT");
+        limit = value ? atoi(value) : 0;
+        if (limit < 30 || limit > 120) limit = 0;
+    }
+    if (!limit) return;
+    long long now = monotonic_ns();
+    long long target = previous_ns + 1000000000LL / limit;
+    if (previous_ns && target > now) {
+        long long delay = target - now;
+        struct timespec wait = { delay / 1000000000LL, delay % 1000000000LL };
+        nanosleep(&wait, NULL);
+    }
+    previous_ns = monotonic_ns();
+}
+#endif
+
 static bool w_GL_SwapWindow(SDL_Window *window)
 {
     REAL(SDL_GL_SwapWindow);
@@ -267,8 +332,13 @@ static bool w_GL_SwapWindow(SDL_Window *window)
     static int perf = -1;
     if (perf < 0)
         perf = getenv("HYPRISM_PERF") != NULL;
+#ifdef HYPRISM_MACHO_LIBRARY
+    capture_renderer();
+    limit_frame_rate();
+#else
     if (!perf)
         return real_SDL_GL_SwapWindow(window);
+#endif
     static struct timespec last, window_start;
     static unsigned frames;
     static double sum_interval, max_interval, sum_swap;
@@ -290,7 +360,12 @@ static bool w_GL_SwapWindow(SDL_Window *window)
         window_start = t1;
     double elapsed = (t1.tv_sec - window_start.tv_sec) + (t1.tv_nsec - window_start.tv_nsec) / 1e9;
     if (elapsed >= 2.0 && frames) {
-        macho_log("perf", "fps %.1f  frame avg %.1f ms max %.1f ms  swap wait avg %.1f ms", frames / elapsed,
+#ifdef HYPRISM_MACHO_LIBRARY
+        atomic_store(&g_frame_fps10, (int)(frames / elapsed * 10.0 + 0.5));
+        atomic_store(&g_fps_updated_ns, monotonic_ns());
+#endif
+        if (perf)
+            macho_log("perf", "fps %.1f  frame avg %.1f ms max %.1f ms  swap wait avg %.1f ms", frames / elapsed,
                   sum_interval / frames, max_interval, sum_swap / frames);
         frames = 0;
         sum_interval = max_interval = sum_swap = 0;
@@ -356,7 +431,11 @@ void *sdl_scale_lookup(void *sdl_handle, const char *symbol)
         return (void *)w_GL_GetProcAddress;
     if (strcmp(symbol, "SDL_GL_SetSwapInterval") == 0)
         return (void *)w_GL_SetSwapInterval;
+#ifdef HYPRISM_MACHO_LIBRARY
+    if (strcmp(symbol, "SDL_GL_SwapWindow") == 0)
+#else
     if (strcmp(symbol, "SDL_GL_SwapWindow") == 0 && (getenv("HYPRISM_PERF") || getenv("HYPRISM_GPU_PROFILE")))
+#endif
         return (void *)w_GL_SwapWindow;
     if (strcmp(symbol, "SDL_GetDisplayContentScale") == 0 && getenv("HYPRISM_CONTENT_SCALE"))
         return (void *)w_GetDisplayContentScale;

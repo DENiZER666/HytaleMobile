@@ -15,7 +15,8 @@ final class GameSettings {
     /** The 3D view heights the panel offers; 0 keeps the game's own render scale. */
     static final int[] RESOLUTIONS = { 0, 540, 480, 360, 240 };
 
-    private static int startedHeight = -1;
+    static final int[] FRAME_LIMITS = { 0, 30, 45, 60, 90, 120 };
+    private static int startedHeight = -1, startedFrameLimit;
     private static boolean startedBattery, startedHalf;
 
     private GameSettings() {
@@ -27,6 +28,21 @@ final class GameSettings {
 
     static int renderHeight(Context c) {
         return prefs(c).getInt("renderHeight", 0);
+    }
+
+    static int frameLimit(Context c) {
+        int value = prefs(c).getInt("frameLimit", 60);
+        for (int limit : FRAME_LIMITS)
+            if (limit == value) return value;
+        return 60;
+    }
+
+    static void setFrameLimit(Context c, int value) {
+        for (int limit : FRAME_LIMITS)
+            if (limit == value) {
+                prefs(c).edit().putInt("frameLimit", value).apply();
+                return;
+            }
     }
 
     static boolean batterySaver(Context c) {
@@ -106,6 +122,7 @@ final class GameSettings {
     /** Remembers what this run of the game started with, to tell later whether a restart is needed. */
     static void snapshot(Context c) {
         startedHeight = renderHeight(c);
+        startedFrameLimit = frameLimit(c);
         startedBattery = batterySaver(c);
         startedHalf = halfTextures(c);
     }
@@ -113,6 +130,6 @@ final class GameSettings {
     static boolean restartNeeded(Context c) {
         return startedHeight >= 0
             && (renderHeight(c) != startedHeight || batterySaver(c) != startedBattery
-                || halfTextures(c) != startedHalf);
+                || halfTextures(c) != startedHalf || frameLimit(c) != startedFrameLimit);
     }
 }

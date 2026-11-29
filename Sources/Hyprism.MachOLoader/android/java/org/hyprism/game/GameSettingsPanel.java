@@ -45,6 +45,17 @@ final class GameSettingsPanel extends FrameLayout {
     private final boolean[] profileBattery = { true, true, false, false };
     private final boolean[] profileHalf = { true, true, false, false };
     private final TextView deviceInfo;
+    private final TextView[] frameChips = new TextView[GameSettings.FRAME_LIMITS.length];
+    private static native int nativeFps10();
+    private static native String nativeRenderer();
+    private final Runnable updateDiagnostics = new Runnable() {
+        @Override public void run() {
+            if (isOpen()) {
+                refreshDeviceInfo();
+                postDelayed(this, 2000);
+            }
+        }
+    };
     private final TextView[] chips = new TextView[GameSettings.RESOLUTIONS.length];
 
     GameSettingsPanel(HytaleActivity activity, GamepadOverlay pad) {
@@ -108,6 +119,27 @@ final class GameSettingsPanel extends FrameLayout {
             loc("A sugestão usa a RAM e o estado térmico; não mede FPS. Você pode alterar qualquer opção manualmente.",
                 "Рекомендация учитывает ОЗУ и нагрев, но не измеряет FPS. Все параметры можно менять вручную."),
             profileBlock, true);
+
+        LinearLayout frameRow = new LinearLayout(activity);
+        frameRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < frameChips.length; i++) {
+            final int limit = GameSettings.FRAME_LIMITS[i];
+            TextView chip = text(limit == 0 ? loc("Auto", "Авто") : Integer.toString(limit), 13, TEXT, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(3), dp(9), dp(3), dp(9));
+            chip.setOnClickListener(v -> {
+                GameSettings.setFrameLimit(activity, limit);
+                refreshAll();
+            });
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            fp.leftMargin = i == 0 ? 0 : dp(4);
+            frameRow.addView(chip, fp);
+            frameChips[i] = chip;
+        }
+        row(loc("Limite de FPS", "Ограничение FPS"),
+            loc("A taxa real depende do aparelho. O modo bateria tem prioridade; reinicie para aplicar.",
+                "Реальный FPS зависит от устройства. Экономия батареи имеет приоритет; нужен перезапуск."),
+            frameRow, true);
 
         // 3D resolution
         LinearLayout chipRow = new LinearLayout(activity);
@@ -206,7 +238,7 @@ final class GameSettingsPanel extends FrameLayout {
         ep.topMargin = dp(14);
         card.addView(edit, ep);
 
-        restartNote = text(loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, экономия батареи и текстуры применяются после перезапуска игры."), 13, ACCENT, false);
+        restartNote = text(loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, FPS, экономия батареи и текстуры применяются после перезапуска игры."), 13, ACCENT, false);
         restartNote.setPadding(0, dp(14), 0, dp(6));
         card.addView(restartNote);
         restartButton = button(loc("Reiniciar o jogo agora", "Перезапустить игру"), true);
@@ -220,9 +252,12 @@ final class GameSettingsPanel extends FrameLayout {
         refreshAll();
         pad.panelOpened();
         setVisibility(VISIBLE);
+        removeCallbacks(updateDiagnostics);
+        post(updateDiagnostics);
     }
 
     void hide() {
+        removeCallbacks(updateDiagnostics);
         setVisibility(GONE);
         pad.panelClosed();
     }
@@ -235,7 +270,7 @@ final class GameSettingsPanel extends FrameLayout {
         boolean needed = GameSettings.restartNeeded(activity);
         restartNote.setText(needed
             ? loc("Mudou algo que só vale depois de reiniciar o jogo.", "Для применения изменений необходимо перезапустить игру.")
-            : loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, экономия батареи и текстуры применяются после перезапуска игры."));
+            : loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, FPS, экономия батареи и текстуры применяются после перезапуска игры."));
         restartNote.setTextColor(needed ? ACCENT : HINT);
         restartButton.setVisibility(needed ? VISIBLE : GONE);
     }
@@ -250,6 +285,11 @@ final class GameSettingsPanel extends FrameLayout {
     private void refreshAll() {
         paintChips();
         paintProfiles();
+        for (int i = 0; i < frameChips.length; i++) {
+            boolean selected = GameSettings.frameLimit(activity) == GameSettings.FRAME_LIMITS[i];
+            frameChips[i].setBackground(round(selected ? ACCENT : CHIP, dp(8)));
+            frameChips[i].setTextColor(selected ? 0xFF141409 : TEXT);
+        }
         for (Runnable refresh : toggleRefreshers)
             refresh.run();
         refreshDeviceInfo();
@@ -299,7 +339,16 @@ final class GameSettingsPanel extends FrameLayout {
             loc("Moderado", "Умеренный"), loc("Alto", "Высокий"), loc("Crítico", "Критический"),
             loc("Emergência", "Аварийный"), loc("Desligamento", "Отключение") };
         String heat = thermal >= 0 && thermal < thermalLabels.length ? thermalLabels[thermal] : "—";
+        String renderer = "", fps = "—";
+        try {
+            renderer = nativeRenderer();
+            int measured = nativeFps10();
+            if (measured > 0) fps = String.format(java.util.Locale.ROOT, "%.1f", measured / 10f);
+        } catch (UnsatisfiedLinkError unavailable) { /* game library not ready */ }
+        float displayHz = activity.getWindowManager().getDefaultDisplay().getRefreshRate();
         deviceInfo.setText(Build.MODEL + " · Android " + Build.VERSION.RELEASE
+            + "\nGPU: " + (renderer == null || renderer.isEmpty() ? "—" : renderer)
+            + " · FPS: " + fps + " · " + Math.round(displayHz) + " Hz"
             + "\n" + loc("RAM disponível / total: ", "ОЗУ свободно / всего: ")
             + (info.availMem / (1024L * 1024L)) + " / " + (info.totalMem / (1024L * 1024L)) + " MiB"
             + " · " + loc("Estado térmico: ", "Нагрев: ") + heat);
