@@ -36,29 +36,56 @@ public sealed partial class MainView
     private void OnCloseDiagnosticsClicked(object? sender, RoutedEventArgs args)
         => MobileDiagnosticsOverlay.IsVisible = false;
 
+#if ANDROID
+    private static string ResolveDiagnosticsRoot()
+    {
+        var context = global::Android.App.Application.Context;
+        var repository = DesktopRuntime.Services.GetService(typeof(Hyprism.Core.Game.Instances.IInstanceRepository))
+            as Hyprism.Core.Game.Instances.IInstanceRepository;
+        var selected = repository?.GetSelectedInstance();
+        if (selected is not null)
+        {
+            return repository!.GetInstancePathById(selected.Id)
+                ?? throw new IOException("Selected instance folder unavailable");
+        }
+        return context.GetExternalFilesDir(null)?.AbsolutePath
+            ?? throw new IOException("Application storage unavailable");
+    }
+#endif
+
     private void RefreshDiagnosticsReport()
     {
 #if ANDROID
         try
         {
             var context = global::Android.App.Application.Context;
-            var root = context.GetExternalFilesDir(null)?.AbsolutePath;
+            var root = ResolveDiagnosticsRoot();
             var files = context.FilesDir?.AbsolutePath;
-            if (root is null || files is null) throw new IOException("Application storage unavailable");
+            if (files is null) throw new IOException("Application storage unavailable");
             var report = new List<string>
             {
                 $"HytaleMobile · {(global::Android.OS.Build.Model)} · Android {(global::Android.OS.Build.VERSION.Release)}",
-                ServerText("Default instance file checks (existence only):", "Проверка файлов стандартного профиля (только наличие):")
+                ServerText("Selected instance file checks (existence and size only):", "Проверка файлов выбранного профиля (наличие и размер):")
             };
             var deviceReport = Path.Combine(files, "mobile-device-report.txt");
             if (File.Exists(deviceReport) && new FileInfo(deviceReport).Length <= 4096)
                 report.Add(File.ReadAllText(deviceReport));
             report.Add(ServerText("Native game minimum: Android 11 / ARM64 / GLES 3.2", "Требования ядра: Android 11 / ARM64 / GLES 3.2"));
-            foreach (var name in new[] { "Client/Hytale.app/Contents/MacOS/HytaleClient", "Assets.zip" })
-                report.Add(name + ": " + (File.Exists(Path.Combine(root, name)) ? "OK" : ServerText("Missing", "Отсутствует")));
-            report.Add("Server: " + (Directory.Exists(Path.Combine(root, "Server")) ? "OK" : ServerText("Missing", "Отсутствует")));
+            var repository = DesktopRuntime.Services.GetService(typeof(Hyprism.Core.Game.Instances.IInstanceRepository))
+                as Hyprism.Core.Game.Instances.IInstanceRepository;
+            var meta = repository?.GetInstanceMeta(root);
+            if (meta is not null)
+                report.Add($"Build: selected {meta.Version}, installed {meta.InstalledVersion}, pending {meta.PendingVersion}");
+            foreach (var name in new[] { "Client/Hytale.app/Contents/MacOS/HytaleClient", "Assets.zip", "Server/HytaleServer.jar" })
+            {
+                var file = new FileInfo(Path.Combine(root, name));
+                report.Add(name + ": " + (!file.Exists ? ServerText("Missing", "Отсутствует") :
+                    file.Length == 0 ? ServerText("Empty", "Пустой файл") : $"OK ({file.Length / 1048576.0:F1} MiB)"));
+            }
             using var storage = new global::Android.OS.StatFs(root);
             report.Add(ServerText("Free storage: ", "Свободно: ") + $"{storage.AvailableBytes / 1073741824.0:F1} GiB");
+            if (storage.AvailableBytes < 2L * 1073741824L)
+                report.Add(ServerText("Low storage: free space before retrying.", "Мало места: освободите память перед повторным запуском."));
             report.Add(ServerText("Java runtime: ", "Среда Java: ") + (File.Exists(Path.Combine(files, "jdk/bin/java")) ? "OK" : ServerText("Missing", "Отсутствует")));
             report.Add(ServerText("Adapted server JAR: ", "Адаптированный сервер JAR: ") + (File.Exists(Path.Combine(files, "server/HytaleServer.jar")) ? "OK" : ServerText("Missing", "Отсутствует")));
             report.Add(ServerText("Server GC log: ", "Журнал памяти сервера: ") + (File.Exists(Path.Combine(files, "server-gc.log")) ? ServerText("Present", "Есть") : ServerText("Not available", "Отсутствует")));
@@ -132,8 +159,7 @@ public sealed partial class MainView
         MobileDiagnosticsStatus.Text = ServerText("Reading Assets.zip…", "Проверка читаемости Assets.zip…");
         try
         {
-            var root = global::Android.App.Application.Context.GetExternalFilesDir(null)?.AbsolutePath
-                ?? throw new IOException("Application storage unavailable");
+            var root = ResolveDiagnosticsRoot();
             var result = await Task.Run(() =>
             {
                 using var archive = ZipFile.OpenRead(Path.Combine(root, "Assets.zip"));
