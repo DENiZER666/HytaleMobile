@@ -83,6 +83,38 @@ public sealed partial class InstanceWorldsView : UserControl
         }
     }
 
+    private async void OnImportWorldClicked(object? sender, RoutedEventArgs args)
+    {
+        args.Handled = true;
+        if (DataContext is not InstancesViewModel vm || !vm.CanImportWorld) return;
+        try
+        {
+            var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+            if (storage is null || !storage.CanOpen) return;
+            var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = vm.WorldImportLabel,
+                AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("ZIP") { Patterns = ["*.zip"], MimeTypes = ["application/zip"] }]
+            });
+            if (files.FirstOrDefault() is not { } file) return;
+            using (file)
+            {
+                await using var input = await file.OpenReadAsync();
+                await vm.ImportWorldArchiveAsync(input, file.Name);
+            }
+        }
+        catch (Exception ex) { vm.WorldBackupStatus = ex.Message; }
+    }
+
+    private async void OnDuplicateWorldClicked(object? sender, RoutedEventArgs args)
+    {
+        args.Handled = true;
+        var world = _optionsWorld;
+        CloseOptionsMenu();
+        if (DataContext is InstancesViewModel vm) await vm.DuplicateWorldAsync(world);
+    }
+
     private void OnDeleteWorldClicked(object? sender, RoutedEventArgs args)
     {
         args.Handled = true;

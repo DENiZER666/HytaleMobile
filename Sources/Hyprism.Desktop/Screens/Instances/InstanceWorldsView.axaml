@@ -14,7 +14,13 @@ SPDX-License-Identifier: GPL-3.0-only
         MaxWidth="{x:Static instances:InstanceModsView.ModCatalogContentMaxWidth}"
         HorizontalAlignment="Stretch">
     <Grid RowDefinitions="Auto,*" RowSpacing="6">
-    <TextBlock Text="{Binding WorldBackupStatus}" TextWrapping="Wrap" Classes="muted" />
+    <StackPanel Spacing="5">
+      <Button Classes="managerAction" MinHeight="44" HorizontalAlignment="Left"
+              Click="OnImportWorldClicked" IsEnabled="{Binding CanDeleteWorld}">
+        <TextBlock Text="{Binding WorldImportLabel}"/>
+      </Button>
+      <TextBlock Text="{Binding WorldBackupStatus}" TextWrapping="Wrap" Classes="muted" />
+    </StackPanel>
     <Border Grid.Row="1" Classes="instanceContentPanel catalog">
       <Grid>
         <Path Classes="instanceToolbarSpinner"
@@ -84,6 +90,9 @@ SPDX-License-Identifier: GPL-3.0-only
           <Button Classes="managerCompactMenuAction" IsEnabled="{Binding CanDeleteWorld}"
                   Click="OnBackupWorldClicked">
             <TextBlock Text="{Binding WorldBackupLabel}" TextWrapping="Wrap" />
+          </Button>
+          <Button Classes="managerCompactMenuAction" IsEnabled="{Binding CanDeleteWorld}" Click="OnDuplicateWorldClicked">
+            <TextBlock Text="{Binding WorldDuplicateLabel}" TextWrapping="Wrap"/>
           </Button>
           <Button Classes="managerCompactMenuAction danger" IsEnabled="{Binding CanDeleteWorld}"
                   Click="OnDeleteWorldClicked">

@@ -36,13 +36,172 @@ public sealed partial class InstancesViewModel
     public string WorldDeleteHint => _localizer.Format("instances.worlds.deleteHint", PendingWorldDeletion?.Name ?? string.Empty);
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanDeleteWorld))]
+    [NotifyPropertyChangedFor(nameof(CanImportWorld))]
     private bool _isBackingUpWorld;
 
     [ObservableProperty]
     private string _worldBackupStatus = string.Empty;
 
     public string WorldBackupLabel => WorldText("Back up world", "Создать резервную копию");
+    public string WorldImportLabel => WorldText("Import world ZIP", "Импорт мира из ZIP");
+    public string WorldDuplicateLabel => WorldText("Duplicate world", "Дублировать мир");
     public bool CanDeleteWorld => !IsManagedInstanceRunning && !IsDeletingWorld && !IsBackingUpWorld;
+    public bool CanImportWorld => CanDeleteWorld && !IsGameRunning &&
+        _managedInstance is { IsInstalled: true } instance && !IsInstanceBusy(instance.Id);
+
+    public async Task ImportWorldArchiveAsync(Stream input, string fileName)
+    {
+        if (!CanImportWorld || _managedInstance is not { } instance) return;
+        var instancePath = _instances.GetInstancePathById(instance.Id);
+        if (string.IsNullOrWhiteSpace(instancePath)) return;
+        await RunWorldImportAsync(instance.Id, instancePath, async () =>
+        {
+            return await Task.Run(() => RestoreWorldArchive(input, instancePath, Path.GetFileNameWithoutExtension(fileName)));
+        });
+    }
+
+    public async Task DuplicateWorldAsync(InstanceWorldItemViewModel? world)
+    {
+        if (!CanImportWorld || _managedInstance is not { } instance ||
+            GetWorldFolderPath(world) is not { } source) return;
+        var instancePath = _instances.GetInstancePathById(instance.Id);
+        if (string.IsNullOrWhiteSpace(instancePath)) return;
+        await RunWorldImportAsync(instance.Id, instancePath, () => Task.Run(() =>
+        {
+            var temporary = Path.Combine(instancePath, "UserData", ".world-copy-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(temporary);
+            try
+            {
+                var archivePath = CreateWorldBackup(source, temporary);
+                using var stream = File.OpenRead(archivePath);
+                return RestoreWorldArchive(stream, instancePath, Path.GetFileName(source) + "-copy", true);
+            }
+            finally { Directory.Delete(temporary, true); }
+        }));
+    }
+
+    private async Task RunWorldImportAsync(string instanceId, string instancePath, Func<Task<string>> action)
+    {
+        IsBackingUpWorld = true;
+        OnPropertyChanged(nameof(CanImportWorld));
+        WorldBackupStatus = WorldText("Importing world…", "Импорт мира…");
+        BeginInstanceActivity(instanceId);
+        try
+        {
+            var name = await action();
+            WorldBackupStatus = WorldText("World imported: ", "Мир импортирован: ") + name;
+            if (_managedInstance?.Id == instanceId) await LoadInstanceWorldsAsync();
+        }
+        catch (Exception ex)
+        {
+            WorldBackupStatus = WorldText("World import failed: ", "Ошибка импорта мира: ") + ex.Message;
+        }
+        finally
+        {
+            EndInstanceActivity(instanceId);
+            IsBackingUpWorld = false;
+            OnPropertyChanged(nameof(CanImportWorld));
+        }
+    }
+
+    private static string RestoreWorldArchive(Stream input, string instancePath, string fallbackName, bool forceName = false)
+    {
+        const long maxBytes = 32L * 1024 * 1024 * 1024;
+        const int maxEntries = 200000;
+        var userData = Path.Combine(instancePath, "UserData");
+        var saves = Path.Combine(userData, "Saves");
+        Directory.CreateDirectory(saves);
+        if ((File.GetAttributes(userData) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(saves) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Save directory must not be a symbolic link.");
+
+        var staging = Path.Combine(userData, ".world-import-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        var unpack = Path.Combine(staging, "world");
+        Directory.CreateDirectory(unpack);
+        try
+        {
+            // Android document providers can return non-seekable streams. Avoid buffering the ZIP in RAM.
+            var archivePath = Path.Combine(staging, "input.zip");
+            using (var copy = new FileStream(archivePath, FileMode.CreateNew, FileAccess.Write))
+                CopyBounded(input, copy, maxBytes);
+
+            using var archive = ZipFile.OpenRead(archivePath);
+            if (archive.Entries.Count == 0 || archive.Entries.Count > maxEntries)
+                throw new InvalidDataException("Invalid ZIP entry count.");
+            long declared = 0;
+            var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in archive.Entries)
+            {
+                var name = entry.FullName.Replace('\\', '/');
+                var relative = name.TrimEnd('/');
+                var parts = relative.Split('/');
+                if (relative.Length == 0 || relative.Length > 2048 ||
+                    parts.Any(p => p.Length == 0 || p == "." || p == ".." || p.Contains(':') ||
+                        p.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || p.Any(char.IsControl)) ||
+                    !paths.Add(relative))
+                    throw new InvalidDataException("Unsafe or duplicate ZIP path.");
+                var attributes = (uint)entry.ExternalAttributes;
+                var unixType = (attributes >> 16) & 0xF000;
+                if (unixType is not (0 or 0x8000 or 0x4000) || (attributes & 0x400) != 0)
+                    throw new InvalidDataException("Links and special files are not supported.");
+                if (entry.Length < 0 || entry.Length > maxBytes - declared)
+                    throw new InvalidDataException("Expanded ZIP exceeds 32 GiB.");
+                declared += entry.Length;
+                var target = Path.Combine(unpack, relative.Replace('/', Path.DirectorySeparatorChar));
+                if (name.EndsWith('/'))
+                {
+                    if (entry.Length != 0) throw new InvalidDataException("Invalid directory entry.");
+                    Directory.CreateDirectory(target);
+                    continue;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                using var source = entry.Open();
+                using var destination = new FileStream(target, FileMode.CreateNew, FileAccess.Write);
+                if (CopyBounded(source, destination, entry.Length) != entry.Length)
+                    throw new InvalidDataException("ZIP entry length mismatch.");
+            }
+
+            var candidate = unpack;
+            if (!Directory.Exists(Path.Combine(candidate, "universe", "worlds")))
+            {
+                var directories = Directory.GetDirectories(unpack);
+                if (directories.Length != 1 || Directory.GetFiles(unpack).Length != 0 ||
+                    !Directory.Exists(Path.Combine(directories[0], "universe", "worlds")))
+                    throw new InvalidDataException("Expected one Hytale world containing universe/worlds.");
+                candidate = directories[0];
+            }
+            var raw = !forceName && candidate != unpack ? Path.GetFileName(candidate) : fallbackName;
+            var nameBase = string.Concat(raw.Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or ' ' ? ch : '_')).Trim();
+            if (nameBase.Length > 80) nameBase = nameBase[..80];
+            if (nameBase.Length == 0) nameBase = "Imported-world";
+            var nameOut = nameBase;
+            for (int n = 2; File.Exists(Path.Combine(saves, nameOut)) || Directory.Exists(Path.Combine(saves, nameOut)); n++)
+                nameOut = $"{nameBase}-{n}";
+            // Commit only after all entries have been extracted and the world structure checked.
+            // Directory.Move refuses an existing destination.
+            Directory.Move(candidate, Path.Combine(saves, nameOut));
+            return nameOut;
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging, true);
+        }
+    }
+
+    private static long CopyBounded(Stream input, Stream output, long limit)
+    {
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (read > limit - total) throw new InvalidDataException("Archive size limit exceeded.");
+            output.Write(buffer, 0, read);
+            total += read;
+        }
+        return total;
+    }
 
     private string WorldText(string english, string russian)
         => _localizer.CurrentLanguage.StartsWith("ru", StringComparison.OrdinalIgnoreCase) ? russian : english;
