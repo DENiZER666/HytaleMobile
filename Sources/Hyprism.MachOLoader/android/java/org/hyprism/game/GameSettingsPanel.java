@@ -45,6 +45,7 @@ final class GameSettingsPanel extends FrameLayout {
     private final boolean[] profileBattery = { true, true, false, false };
     private final boolean[] profileHalf = { true, true, false, false };
     private final TextView deviceInfo;
+    private final TextView[] shadowChips = new TextView[GameSettings.SHADOW_DIVISORS.length];
     private final TextView[] frameChips = new TextView[GameSettings.FRAME_LIMITS.length];
     private static native int nativeFps10();
     private static native String nativeRenderer();
@@ -180,6 +181,36 @@ final class GameSettingsPanel extends FrameLayout {
                 refreshRestart();
             }), false);
 
+        LinearLayout shadowRow = new LinearLayout(activity);
+        shadowRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < shadowChips.length; i++) {
+            final int divisor = GameSettings.SHADOW_DIVISORS[i];
+            TextView chip = text(divisor == 1 ? loc("Original", "Оригинал") : "1/" + divisor, 13, TEXT, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(dp(4), dp(10), dp(4), dp(10));
+            chip.setOnClickListener(v -> {
+                GameSettings.setShadowDivisor(activity, divisor);
+                refreshAll();
+            });
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            sp.leftMargin = i == 0 ? 0 : dp(5);
+            shadowRow.addView(chip, sp);
+            shadowChips[i] = chip;
+        }
+        row(loc("Resolução das sombras", "Разрешение теней"),
+            loc("Reduz mapas de sombra grandes. Original desativa esta otimização; reinicie.",
+                "Уменьшает крупные карты теней. Оригинал отключает эту оптимизацию; нужен перезапуск."),
+            shadowRow, true);
+        Button compatibility = button(loc("Compatibilidade gráfica", "Графическая совместимость"), false);
+        compatibility.setOnClickListener(v -> {
+            GameSettings.applyGraphicsCompatibility(activity);
+            refreshAll();
+        });
+        row(loc("Artefatos gráficos", "Графические артефакты"),
+            loc("Desativa a redução de texturas e sombras, escolhe 360p e 30 FPS. Não garante compatibilidade com a GPU.",
+                "Отключает уменьшение текстур и теней, выбирает 360p и 30 FPS. Не гарантирует поддержку GPU."),
+            compatibility, true);
+
         row(loc("Pré-gerar mundos novos", "Предгенерация новых миров"),
             loc("Antes de jogar um mundo novo, gera 1 km em volta de você para explorar depois ficar mais leve. Leva alguns minutos e dá para pular.", "Перед запуском нового мира заранее генерирует область в 1 км вокруг игрока. Это занимает время, процесс можно пропустить."),
             toggle(() -> GameSettings.pregenerate(activity), on -> GameSettings.setPregenerate(activity, on)), false);
@@ -238,7 +269,7 @@ final class GameSettingsPanel extends FrameLayout {
         ep.topMargin = dp(14);
         card.addView(edit, ep);
 
-        restartNote = text(loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, FPS, экономия батареи и текстуры применяются после перезапуска игры."), 13, ACCENT, false);
+        restartNote = text(loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, FPS, тени, экономия батареи и текстуры применяются после перезапуска игры."), 13, ACCENT, false);
         restartNote.setPadding(0, dp(14), 0, dp(6));
         card.addView(restartNote);
         restartButton = button(loc("Reiniciar o jogo agora", "Перезапустить игру"), true);
@@ -270,7 +301,7 @@ final class GameSettingsPanel extends FrameLayout {
         boolean needed = GameSettings.restartNeeded(activity);
         restartNote.setText(needed
             ? loc("Mudou algo que só vale depois de reiniciar o jogo.", "Для применения изменений необходимо перезапустить игру.")
-            : loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, FPS, экономия батареи и текстуры применяются после перезапуска игры."));
+            : loc("Resolução, modo bateria e texturas valem depois de reiniciar o jogo.", "Разрешение, FPS, тени, экономия батареи и текстуры применяются после перезапуска игры."));
         restartNote.setTextColor(needed ? ACCENT : HINT);
         restartButton.setVisibility(needed ? VISIBLE : GONE);
     }
@@ -289,6 +320,11 @@ final class GameSettingsPanel extends FrameLayout {
             boolean selected = GameSettings.frameLimit(activity) == GameSettings.FRAME_LIMITS[i];
             frameChips[i].setBackground(round(selected ? ACCENT : CHIP, dp(8)));
             frameChips[i].setTextColor(selected ? 0xFF141409 : TEXT);
+        }
+        for (int i = 0; i < shadowChips.length; i++) {
+            boolean selected = GameSettings.shadowDivisor(activity) == GameSettings.SHADOW_DIVISORS[i];
+            shadowChips[i].setBackground(round(selected ? ACCENT : CHIP, dp(8)));
+            shadowChips[i].setTextColor(selected ? 0xFF141409 : TEXT);
         }
         for (Runnable refresh : toggleRefreshers)
             refresh.run();

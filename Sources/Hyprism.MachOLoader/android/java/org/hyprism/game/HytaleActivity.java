@@ -55,6 +55,7 @@ public class HytaleActivity extends SDLActivity {
         GameSettings.snapshot(this);
         batterySaver = GameSettings.batterySaver(this);
         setEnv("HYPRISM_TEXTURE_HALF", GameSettings.halfTextures(this) ? "1" : null);
+        setEnv("HYPRISM_SHADOW_DIV", Integer.toString(GameSettings.shadowDivisor(this)));
         setEnv("HYPRISM_SWAP_INTERVAL", null);
         int limit = GameSettings.frameLimit(this);
         setEnv("HYPRISM_FRAME_LIMIT", !batterySaver && limit > 0 ? Integer.toString(limit) : null);

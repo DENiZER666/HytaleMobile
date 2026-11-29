@@ -74,7 +74,11 @@ static void set_div(void *table, int *count, GLuint name, int div)
     struct { GLuint name; int div; } *t = table;
     for (int i = 0; i < *count; i++)
         if (t[i].name == name) {
-            t[i].div = div;
+            if (div <= 1) {
+                t[i] = t[--(*count)];
+            } else {
+                t[i].div = div;
+            }
             return;
         }
     if (*count < MAX_SCALED && div > 1) {
@@ -511,6 +515,37 @@ void gl_tune_frame(void)
 
 // ---------------------------------------------------------------------------
 
+// GL object names may be reused. Remove deleted objects from the scaling tables.
+static void (*real_DeleteTextures)(GLsizei, const GLuint *);
+static void (*real_DeleteFramebuffers)(GLsizei, const GLuint *);
+
+static void w_DeleteTextures(GLsizei n, const GLuint *names)
+{
+    if (names && n > 0)
+        for (GLsizei i = 0; i < n; i++)
+            set_div(g_textures, &g_texture_count, names[i], 1);
+    real_DeleteTextures(n, names);
+}
+
+static void w_DeleteFramebuffers(GLsizei n, const GLuint *names)
+{
+    GLuint current = bound(GL_DRAW_FRAMEBUFFER_BINDING_);
+    int reset = 0;
+    if (names && n > 0)
+        for (GLsizei i = 0; i < n; i++) {
+            if (current && names[i] == current) reset = 1;
+            set_div(g_framebuffers, &g_framebuffer_count, names[i], 1);
+        }
+    real_DeleteFramebuffers(n, names);
+    if (reset && g_bound_fb_div != 1) {
+        g_bound_fb_div = 1;
+        if (g_have_vp && real_Viewport_)
+            real_Viewport_(g_vp[0], g_vp[1], g_vp[2], g_vp[3]);
+        if (g_have_sc && real_Scissor)
+            real_Scissor(g_sc[0], g_sc[1], g_sc[2], g_sc[3]);
+    }
+}
+
 static const struct { const char *name; void **real; void *entry; } k_entries[] = {
     { "glTexImage3D", (void **)&real_TexImage3D, (void *)w_TexImage3D },
     { "glTexStorage2D", (void **)&real_TexStorage2D, (void *)w_TexStorage2D },
@@ -522,6 +557,8 @@ static const struct { const char *name; void **real; void *entry; } k_entries[] 
     { "glScissor", (void **)&real_Scissor, (void *)w_Scissor },
     { "glTexSubImage2D", (void **)&real_TexSubImage2D, (void *)w_TexSubImage2D },
     { "glTexParameteri", (void **)&real_TexParameteri, (void *)w_TexParameteri },
+    { "glDeleteTextures", (void **)&real_DeleteTextures, (void *)w_DeleteTextures },
+    { "glDeleteFramebuffers", (void **)&real_DeleteFramebuffers, (void *)w_DeleteFramebuffers },
 };
 
 /// Wraps the GL entry points this file tunes; returns `fn` for the others.
@@ -538,8 +575,9 @@ void *gl_tune_entry(const char *name, void *fn, void *(*resolve)(const char *))
     for (size_t i = 0; i < sizeof k_entries / sizeof k_entries[0]; i++) {
         if (strcmp(k_entries[i].name, name) != 0)
             continue;
-        int needed = (shadows && i < 8) || (textures && (i == 8 || i == 9));
-        if (!needed)
+        int needed = (shadows && i < 8) || (textures && (i == 8 || i == 9))
+            || ((shadows || textures) && i == 10) || (shadows && i == 11);
+        if (!needed || !fn)
             return fn;
         *k_entries[i].real = fn;
         return k_entries[i].entry;

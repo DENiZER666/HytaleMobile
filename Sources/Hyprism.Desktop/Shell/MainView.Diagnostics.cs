@@ -19,8 +19,8 @@ public sealed partial class MainView
         MobileArchiveCheckButton.Content = ServerText("Check game archive", "Проверить игровой архив");
         MobileReportCopyButton.Content = ServerText("Copy diagnostic report", "Копировать отчёт");
         MobileDiagnosticsHint.Text = ServerText(
-            "Recovery sets 360p, 30 FPS, lighter textures and disables world pre-generation. Worlds, mods and account data are not deleted. This is not a repair of the game client.",
-            "Режим восстановления задаёт 360p, 30 FPS, облегчённые текстуры и отключает предгенерацию. Миры, моды и аккаунт не удаляются. Это не ремонт игрового клиента.");
+            "Recovery sets 360p, 30 FPS, original textures and shadows and disables world pre-generation. Worlds, mods and account data are not deleted. This is not a repair of the game client.",
+            "Режим восстановления задаёт 360p, 30 FPS, исходные текстуры и тени и отключает предгенерацию. Миры, моды и аккаунт не удаляются. Это не ремонт игрового клиента.");
     }
 
     private void OnOpenDiagnosticsClicked(object? sender, RoutedEventArgs args)

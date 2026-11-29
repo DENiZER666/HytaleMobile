@@ -16,7 +16,8 @@ final class GameSettings {
     static final int[] RESOLUTIONS = { 0, 540, 480, 360, 240 };
 
     static final int[] FRAME_LIMITS = { 0, 30, 45, 60, 90, 120 };
-    private static int startedHeight = -1, startedFrameLimit;
+    static final int[] SHADOW_DIVISORS = { 1, 2, 4 };
+    private static int startedHeight = -1, startedFrameLimit, startedShadowDivisor;
     private static boolean startedBattery, startedHalf;
 
     private GameSettings() {
@@ -43,6 +44,27 @@ final class GameSettings {
                 prefs(c).edit().putInt("frameLimit", value).apply();
                 return;
             }
+    }
+
+    static int shadowDivisor(Context c) {
+        int value = prefs(c).getInt("shadowDivisor", 2);
+        for (int divisor : SHADOW_DIVISORS)
+            if (divisor == value) return value;
+        return 2;
+    }
+
+    static void setShadowDivisor(Context c, int value) {
+        for (int divisor : SHADOW_DIVISORS)
+            if (divisor == value) {
+                prefs(c).edit().putInt("shadowDivisor", value).apply();
+                return;
+            }
+    }
+
+    static void applyGraphicsCompatibility(Context c) {
+        prefs(c).edit().putBoolean("halfTextures", false).putInt("shadowDivisor", 1)
+            .putInt("renderHeight", 360).putInt("frameLimit", 30)
+            .putBoolean("batterySaver", false).apply();
     }
 
     static boolean batterySaver(Context c) {
@@ -98,7 +120,7 @@ final class GameSettings {
     static void applyRecoveryProfile(Context c) {
         // Only phone preferences; do not remove game files, worlds, profiles or mods.
         if (!prefs(c).edit().putInt("renderHeight", 360).putInt("frameLimit", 30)
-            .putBoolean("batterySaver", false).putBoolean("halfTextures", true)
+            .putBoolean("batterySaver", false).putBoolean("halfTextures", false).putInt("shadowDivisor", 1)
             .putBoolean("pregenerate", false).commit())
             throw new IllegalStateException("Could not save recovery settings");
     }
@@ -131,6 +153,7 @@ final class GameSettings {
     static void snapshot(Context c) {
         startedHeight = renderHeight(c);
         startedFrameLimit = frameLimit(c);
+        startedShadowDivisor = shadowDivisor(c);
         startedBattery = batterySaver(c);
         startedHalf = halfTextures(c);
     }
@@ -138,6 +161,7 @@ final class GameSettings {
     static boolean restartNeeded(Context c) {
         return startedHeight >= 0
             && (renderHeight(c) != startedHeight || batterySaver(c) != startedBattery
-                || halfTextures(c) != startedHalf || frameLimit(c) != startedFrameLimit);
+                || halfTextures(c) != startedHalf || frameLimit(c) != startedFrameLimit
+                || shadowDivisor(c) != startedShadowDivisor);
     }
 }
