@@ -65,6 +65,8 @@ public sealed partial class MainView : UserControl
         HytaleBrand.Margin = new Thickness(2, 2, 2, 8);
         SizeChanged += (_, args) => AdaptPhoneShell(args.NewSize.Width, args.NewSize.Height);
         RefreshPhoneDeviceInfo();
+        PhoneServersNav.IsVisible = true;
+        InitializeServerBookmarksLabels();
 
         StartupBrandLogo.Source = new Avalonia.Media.Imaging.Bitmap(
             Avalonia.Platform.AssetLoader.Open(new Uri("avares://Hyprism.Desktop/Assets/Brands/hytale-logo.png")));
@@ -78,7 +80,7 @@ public sealed partial class MainView : UserControl
         if (width <= 0 || height <= 0) return;
         ShellContentGrid.ColumnDefinitions[0].Width = new GridLength(width < 720 ? 142 : 166);
         PhoneBrandImage.Height = height < 340 ? 32 : 42;
-        PhoneDevicePanel.IsVisible = height >= 320;
+        PhoneDevicePanel.IsVisible = height >= 380;
         StartupLoadingContent.MaxWidth = Math.Max(160, Math.Min(540, width - 48));
     }
 
@@ -312,6 +314,12 @@ public sealed partial class MainView : UserControl
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && ServerBookmarksOverlay.IsVisible)
+        {
+            ServerBookmarksOverlay.IsVisible = false;
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape &&
             DataContext is MainWindowViewModel { IsInstances: true } &&
             this.GetVisualDescendants()
