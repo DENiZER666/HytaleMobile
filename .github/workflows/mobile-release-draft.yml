@@ -9,6 +9,10 @@ on:
         description: Successful Android APK workflow run ID
         required: true
         type: string
+      scan_run:
+        description: Successful APK malware scan run ID for this exact APK
+        required: true
+        type: string
       device_tested:
         description: Exact APK tested on a real Android device
         required: true
@@ -32,6 +36,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RUN_ID: ${{ inputs.build_run }}
+      SCAN_RUN_ID: ${{ inputs.scan_run }}
     steps:
       - uses: actions/setup-java@v4
         with:
@@ -69,6 +74,31 @@ jobs:
           actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' actual-signature.txt | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
           test -n "$expected" && test "$expected" = "$actual"
           printf 'VERSION=%s\nSOURCE_SHA=%s\n' "$version" "$sha" >> "$GITHUB_ENV"
+      - name: Verify matching malware scan
+        shell: bash
+        run: |
+          [[ "$SCAN_RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SCAN_RUN_ID" > scan-run.json
+          jq -e '.path == ".github/workflows/apk-security-scan.yml" and .head_branch == "main" and .conclusion == "success"' scan-run.json >/dev/null
+          gh run download "$SCAN_RUN_ID" --repo "$GITHUB_REPOSITORY" --name APK-security-report --dir scan-report
+          digest="$(sha256sum dist/HytaleMobile-ARM64.apk | cut -d' ' -f1)"
+          test "$(jq -r .buildRun scan-report/scan-input.json)" = "$RUN_ID"
+          test "$(jq -r .sourceCommit scan-report/scan-input.json)" = "$SOURCE_SHA"
+          test "$(jq -r .sha256 scan-report/scan-input.json)" = "$digest"
+          grep -Eq '^Infected files: 0
+        shell: bash
+        run: |
+          gh release create "mobile-v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --draft --prerelease \
+            --title "HytaleMobile $VERSION (test)" \
+            --notes "Experimental Android ARM64 build. Review device results and known limitations before publication. Source: $SOURCE_SHA." \
+            dist/HytaleMobile-ARM64.apk dist/mobile-update.json dist/SHA256SUMS.txt dist/APK-SIGNATURE.txt dist/BUILD-INFO.txt dist/SOURCE_COMMIT.txt dist/APK-METADATA.txt dist/APK-PERMISSIONS.txt dist/CLAMAV-REPORT.txt dist/SCAN-INPUT.json dist/LICENSE dist/THIRD_PARTY_NOTICES.md
+ scan-report/clamav.log
+          test -s scan-report/scan-console.log
+          if grep -Eqi 'bytecode.*(timed out|failed to run|exceeded time limit)|LibClamAV Error|^Total errors: [1-9]' scan-report/scan-console.log; then
+            echo "::error::Incomplete scanner checks"; exit 1
+          fi
+          cp scan-report/clamav.log dist/CLAMAV-REPORT.txt
+          cp scan-report/scan-input.json dist/SCAN-INPUT.json
       - name: Create draft prerelease
         shell: bash
         run: |

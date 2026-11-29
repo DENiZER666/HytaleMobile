@@ -10,6 +10,11 @@ namespace Hyprism.Core.Infrastructure;
 /// <summary>Parses a game server address without making any network requests.</summary>
 public static class GameServerAddress
 {
+    /// <summary>Validates a host and optional port and normalizes the address.</summary>
+    /// <param name="value">The user-provided address.</param>
+    /// <param name="address">The canonical address, including the port if supplied.</param>
+    /// <param name="host">The canonical host without brackets or port.</param>
+    /// <returns>True when the address is valid.</returns>
     public static bool TryParse(string? value, out string address, out string host)
     {
         address = host = string.Empty;
