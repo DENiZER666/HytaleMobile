@@ -1,0 +1,73 @@
+# Copyright (C) 2026 Hyprism Launcher
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Android source check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-source-check.yml'
+      - 'Sources/Hyprism.MachOLoader/android/**'
+      - 'Sources/Hyprism.MachOLoader/deps.sh'
+      - 'Sources/Hyprism.MachOLoader/server/java'
+  pull_request:
+    paths:
+      - '.github/workflows/android-source-check.yml'
+      - 'Sources/Hyprism.MachOLoader/android/**'
+      - 'Sources/Hyprism.MachOLoader/deps.sh'
+      - 'Sources/Hyprism.MachOLoader/server/java'
+
+permissions:
+  contents: read
+concurrency:
+  group: android-source-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  java:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
+      - name: Install Android API used by game-host build
+        run: sdkmanager --install "platforms;android-35"
+      - name: Check shell scripts
+        working-directory: Sources/Hyprism.MachOLoader
+        run: |
+          for script in deps.sh build.sh android/build-apk.sh android/build-bundle.sh server/java server/build-natives.sh server/fetch-jdk.sh; do
+            sh -n "$script"
+          done
+      - name: Compile Java game host without native build
+        working-directory: Sources/Hyprism.MachOLoader
+        run: |
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          # Keep this version synchronized with deps.sh.
+          git clone --depth 1 --branch release-3.2.26 https://github.com/libsdl-org/SDL.git "$work/SDL"
+          mkdir -p "$work/src" "$work/classes"
+          cp "$work"/SDL/android-project/app/src/main/java/org/libsdl/app/*.java "$work/src/"
+          sed -i 's|new Thread(new SDLMain(), "SDLThread")|new Thread(null, new SDLMain(), "SDLThread", 64L * 1024 * 1024)|' "$work/src/SDLActivity.java"
+          grep -q '64L \* 1024 \* 1024' "$work/src/SDLActivity.java"
+          javac --release 11 -nowarn -classpath "$ANDROID_HOME/platforms/android-35/android.jar" -d "$work/classes" "$work"/src/*.java android/java/org/hyprism/game/*.java 2>&1 | tee android-javac.log
+          for class in SetupActivity HytaleActivity GameSettingsPanel GamepadOverlay PregenerateActivity ServerSetup; do
+            test -s "$work/classes/org/hyprism/game/$class.class"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-source-check-log
+          path: Sources/Hyprism.MachOLoader/android-javac.log
+          if-no-files-found: ignore
+          retention-days: 7
