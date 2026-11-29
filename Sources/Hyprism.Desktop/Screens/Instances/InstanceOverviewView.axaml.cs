@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Hyprism Launcher
 // SPDX-License-Identifier: GPL-3.0-only
 
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -12,6 +13,22 @@ public sealed partial class InstanceOverviewView : UserControl
     public InstanceOverviewView()
     {
         InitializeComponent();
+        if (OperatingSystem.IsAndroid())
+            ApplyMobileOverview();
+    }
+
+    private void ApplyMobileOverview()
+    {
+        InstanceHubContent.Margin = new Thickness(14, 10, 14, 16);
+        InstanceHubContent.Spacing = 12;
+        InstanceSummaryPanel.Spacing = 10;
+        OverviewGameIcon.Width = 76;
+        OverviewGameIcon.Height = 76;
+        OverviewGameTitle.FontSize = 22;
+        CompactInstancePrimaryAction.MinHeight = 44;
+        CompactInstancePrimaryAction.MinWidth = 144;
+        WideInstancePrimaryAction.MinHeight = 44;
+        WideInstancePrimaryAction.MinWidth = 144;
     }
 
     public Grid HubScreen => InstanceHubScreen;

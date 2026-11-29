@@ -187,9 +187,9 @@ SPDX-License-Identifier: GPL-3.0-only
                           MaxWidth="720"
                           HorizontalAlignment="Stretch"
                           Spacing="22">
-                <StackPanel Classes="instanceSummary" Spacing="22">
+                <StackPanel x:Name="InstanceSummaryPanel" Classes="instanceSummary" Spacing="22">
                   <Border Classes="instanceIconClip hero">
-                    <Grid Classes="instanceGameIcon">
+                    <Grid x:Name="OverviewGameIcon" Classes="instanceGameIcon">
                       <Image Source="avares://Hyprism.Desktop/Assets/Game/grass.png"
                              IsVisible="{Binding !HasManagedInstanceIcon}" Stretch="Uniform" />
                       <Image Source="{Binding ManagedInstanceIcon}"
@@ -198,7 +198,7 @@ SPDX-License-Identifier: GPL-3.0-only
                   </Border>
 
                   <StackPanel Classes="instanceHeroIdentity" Spacing="4">
-                    <TextBlock Text="{Binding ManagedInstanceName}"
+                    <TextBlock x:Name="OverviewGameTitle" Text="{Binding ManagedInstanceName}"
                                HorizontalAlignment="Center"
                                MaxWidth="640"
                                FontSize="26"
@@ -215,7 +215,7 @@ SPDX-License-Identifier: GPL-3.0-only
                                 Orientation="Horizontal"
                                 HorizontalAlignment="Center"
                                 Spacing="0">
-                  <Button Classes="managerAction primary first"
+                  <Button x:Name="WideInstancePrimaryAction" Classes="managerAction primary first"
                           Classes.active="{Binding IsManagedInstanceActionActive}"
                           Classes.editCollapsed="{Binding IsManagedInstanceEditActionCollapsed}"
                           Classes.cancelArmed="{Binding IsManagedInstanceCancellationArmed}"

@@ -47,22 +47,60 @@ public sealed partial class MainView : UserControl
     private void ApplyPhoneLayout()
     {
         LauncherShell.RowDefinitions[0].Height = new GridLength(0);
-        ShellContentGrid.ColumnDefinitions[0].Width = new GridLength(196);
+        ShellContentGrid.ColumnDefinitions[0].Width = new GridLength(166);
         ShellContentGrid.ColumnSpacing = 10;
-        ShellContentGrid.Margin = new Thickness(12, 10, 10, 10);
-        PrimaryNavigation.Spacing = 0;
+        ShellContentGrid.Margin = new Thickness(8);
+        PrimaryNavigation.Spacing = 2;
+        foreach (var button in PrimaryNavigation.Children.OfType<Button>())
+            button.MinHeight = 42;
+        MainSceneFrame.CornerRadius = new CornerRadius(16);
+        MainSceneSurface.CornerRadius = new CornerRadius(15);
 
         HyprismBrand.IsVisible = false;
         HytaleBrand.IsVisible = true;
 
-        // The account lives under Profiles; the sidebar ends with Settings.
         SidebarAccountCard.IsVisible = false;
+        PhoneDevicePanel.IsVisible = true;
+        PhoneBrandImage.Height = 42;
+        HytaleBrand.Margin = new Thickness(2, 2, 2, 8);
+        SizeChanged += (_, args) => AdaptPhoneShell(args.NewSize.Width, args.NewSize.Height);
+        RefreshPhoneDeviceInfo();
 
         StartupBrandLogo.Source = new Avalonia.Media.Imaging.Bitmap(
             Avalonia.Platform.AssetLoader.Open(new Uri("avares://Hyprism.Desktop/Assets/Brands/hytale-logo.png")));
         StartupBrandLogo.Width = double.NaN;
         StartupBrandLogo.Height = 56;
         StartupBrandLabel.IsVisible = false;
+    }
+
+    private void AdaptPhoneShell(double width, double height)
+    {
+        if (width <= 0 || height <= 0) return;
+        ShellContentGrid.ColumnDefinitions[0].Width = new GridLength(width < 720 ? 142 : 166);
+        PhoneBrandImage.Height = height < 340 ? 32 : 42;
+        PhoneDevicePanel.IsVisible = height >= 320;
+        StartupLoadingContent.MaxWidth = Math.Max(160, Math.Min(540, width - 48));
+    }
+
+    private void RefreshPhoneDeviceInfo()
+    {
+#if ANDROID
+        PhoneDeviceModel.Text = $"{global::Android.OS.Build.Model} · Android {global::Android.OS.Build.VERSION.Release}";
+        try
+        {
+            var context = global::Android.App.Application.Context;
+            var directory = context.GetExternalFilesDir(null);
+            if (directory is not null)
+            {
+                using var storage = new global::Android.OS.StatFs(directory.AbsolutePath);
+                PhoneDeviceStorage.Text = $"{storage.AvailableBytes / 1073741824.0:F1} GiB / {storage.TotalBytes / 1073741824.0:F1} GiB";
+            }
+        }
+        catch (Exception)
+        {
+            PhoneDeviceStorage.Text = "—";
+        }
+#endif
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
