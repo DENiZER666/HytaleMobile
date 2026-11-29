@@ -3,6 +3,7 @@
 
 using System.IO.Compression;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 
 namespace Hyprism.Desktop.Shell;
@@ -46,7 +47,7 @@ public sealed partial class MainView
             if (root is null || files is null) throw new IOException("Application storage unavailable");
             var report = new List<string>
             {
-                $"HytaleMobile · {global::Android.OS.Build.Model} · Android {global::Android.OS.Build.VERSION.Release}",
+                $"HytaleMobile · {(global::Android.OS.Build.Model)} · Android {(global::Android.OS.Build.VERSION.Release)}",
                 ServerText("Default instance file checks (existence only):", "Проверка файлов стандартного профиля (только наличие):")
             };
             foreach (var name in new[] { "Client/Hytale.app/Contents/MacOS/HytaleClient", "Assets.zip" })

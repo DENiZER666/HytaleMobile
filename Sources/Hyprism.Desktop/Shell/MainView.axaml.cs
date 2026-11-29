@@ -88,7 +88,7 @@ public sealed partial class MainView : UserControl
     private void RefreshPhoneDeviceInfo()
     {
 #if ANDROID
-        PhoneDeviceModel.Text = $"{global::Android.OS.Build.Model} · Android {global::Android.OS.Build.VERSION.Release}";
+        PhoneDeviceModel.Text = $"{(global::Android.OS.Build.Model)} · Android {(global::Android.OS.Build.VERSION.Release)}";
         try
         {
             var context = global::Android.App.Application.Context;

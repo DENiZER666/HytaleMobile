@@ -70,7 +70,7 @@ public sealed partial class MainView
             var hash = m.GetProperty("sha256").GetString() ?? "";
             var context = global::Android.App.Application.Context;
             var pm = context.PackageManager!;
-            var installed = pm.GetPackageInfo(context.PackageName!, 0)!;
+            var installed = pm.GetPackageInfo(context.PackageName!, (global::Android.Content.PM.PackageInfoFlags)0)!;
             if (m.GetProperty("packageName").GetString() != context.PackageName ||
                 hash.Length != 64 || !hash.All(Uri.IsHexDigit) || size <= 0 || size > MaxApkBytes ||
                 version <= 0 || version > int.MaxValue)
