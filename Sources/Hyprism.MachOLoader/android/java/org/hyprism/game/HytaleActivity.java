@@ -34,7 +34,16 @@ public class HytaleActivity extends SDLActivity {
     private android.widget.TextView performanceHud;
     private final Runnable hudTick = this::updatePerformanceHud;
     private PowerManager thermalManager;
-    private boolean thermalCapped;
+    private boolean thermalCapped, foreground;
+    private static native int nativeFrameTime10();
+    private final android.os.Handler performanceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable thermalTick = new Runnable() {
+        @Override public void run() {
+            if (!foreground || !running) return;
+            refreshThermalLimit();
+            performanceHandler.postDelayed(this, 10000);
+        }
+    };
     private static native void nativeThermalFrameCap(int fps);
     private PowerManager.OnThermalStatusChangedListener thermalListener;
     private static volatile boolean running;
@@ -115,20 +124,30 @@ public class HytaleActivity extends SDLActivity {
         performanceHud.removeCallbacks(hudTick);
         boolean show = GameSettings.showPerformanceHud(this);
         performanceHud.setVisibility(show ? android.view.View.VISIBLE : android.view.View.GONE);
-        if (show) performanceHud.post(hudTick);
+        if (show && foreground) performanceHud.post(hudTick);
     }
 
     private void updatePerformanceHud() {
-        if (performanceHud == null || !GameSettings.showPerformanceHud(this) || !running) return;
+        if (performanceHud == null || !GameSettings.showPerformanceHud(this) || !running || !foreground) return;
         int fps = 0;
         try { fps = GameSettingsPanel.nativeFps10(); }
         catch (UnsatisfiedLinkError ignored) { }
         String value = fps > 0 ? String.format(java.util.Locale.ROOT, "%.1f FPS", fps / 10f) : "— FPS";
+        try {
+            int frame = nativeFrameTime10();
+            if (frame > 0) value += String.format(java.util.Locale.ROOT, "  ·  %.1f ms", frame / 10f);
+        } catch (UnsatisfiedLinkError ignored) { }
+        android.app.ActivityManager manager = getSystemService(android.app.ActivityManager.class);
+        if (manager != null) {
+            android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
+            manager.getMemoryInfo(memory);
+            value += String.format(java.util.Locale.ROOT, "  ·  RAM %.1f GB", memory.availMem / 1073741824.0);
+        }
         if (android.os.Build.VERSION.SDK_INT >= 29 && thermalManager != null) {
             int thermal = thermalManager.getCurrentThermalStatus();
             value += "  ·  " + ("ru".equals(getResources().getConfiguration().getLocales().get(0).getLanguage()) ? "Нагрев " : "Thermal ") + thermal + "/6";
         }
-        performanceHud.setText(value);
+        if (!value.contentEquals(performanceHud.getText())) performanceHud.setText(value);
         performanceHud.postDelayed(hudTick, 2000);
     }
 
@@ -174,6 +193,7 @@ public class HytaleActivity extends SDLActivity {
 
         // A steady 60 Hz beats a 120 Hz panel that drops to 45 under load. HYPRISM_REFRESH=0 leaves it to the system.
         float hz = GameSettings.frameLimit(this);
+        if (hz > 0 && hz < 60) hz = 60;
         try {
             String value = envValue("HYPRISM_REFRESH");
             if (value != null)
@@ -181,6 +201,7 @@ public class HytaleActivity extends SDLActivity {
         } catch (NumberFormatException e) {
             Log.w("HytaleHost", "ignoring a bad HYPRISM_REFRESH: " + e.getMessage());
         }
+        if (!Float.isFinite(hz) || hz < 0 || hz > 240) hz = 0;
         if (batterySaver)
             applyBatterySaver();
         else {
@@ -270,8 +291,27 @@ public class HytaleActivity extends SDLActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        foreground = true;
+        refreshPerformanceHud();
+        performanceHandler.removeCallbacks(thermalTick);
+        performanceHandler.post(thermalTick);
+    }
+
+    @Override
+    protected void onPause() {
+        foreground = false;
+        performanceHandler.removeCallbacks(thermalTick);
+        if (performanceHud != null) performanceHud.removeCallbacks(hudTick);
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         running = false;
+        foreground = false;
+        performanceHandler.removeCallbacks(thermalTick);
         if (performanceHud != null) performanceHud.removeCallbacks(hudTick);
         if (android.os.Build.VERSION.SDK_INT >= 29 && thermalManager != null && thermalListener != null)
             thermalManager.removeThermalStatusListener(thermalListener);

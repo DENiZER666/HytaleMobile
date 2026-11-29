@@ -28,7 +28,10 @@ final class GameSettings {
     }
 
     static int renderHeight(Context c) {
-        return prefs(c).getInt("renderHeight", 0);
+        int value = prefs(c).getInt("renderHeight", 0);
+        for (int height : RESOLUTIONS)
+            if (height == value) return value;
+        return 0;
     }
 
     static int frameLimit(Context c) {
@@ -138,7 +141,11 @@ final class GameSettings {
     }
 
     static void setRenderHeight(Context c, int height) {
-        prefs(c).edit().putInt("renderHeight", height).apply();
+        for (int allowed : RESOLUTIONS)
+            if (allowed == height) {
+                prefs(c).edit().putInt("renderHeight", height).apply();
+                return;
+            }
     }
 
     static void setBatterySaver(Context c, boolean on) {

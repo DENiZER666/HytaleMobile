@@ -16,6 +16,10 @@ public sealed class RemoteImageCache
 {
     private static readonly TimeSpan DiskLifetime = TimeSpan.FromDays(14);
     private static readonly object MigrationLock = new();
+    private const int MobileImageLimit = 8 * 1024 * 1024;
+    private const long MobileCacheBudget = 24L * 1024 * 1024;
+    private readonly SemaphoreSlim _mobileDownloads = new(3, 3);
+    private readonly object _trimLock = new();
 
     private readonly HttpClient _httpClient;
     private readonly string? _cacheDirectory;
@@ -81,7 +85,41 @@ public sealed class RemoteImageCache
                 new KeyValuePair<string, Lazy<Task<byte[]?>>>(cacheKey, pending));
         }
 
+        if (OperatingSystem.IsAndroid())
+            TrimMobileCache(cacheKey);
         return bytes;
+    }
+
+    private void TrimMobileCache(string keep)
+    {
+        lock (_trimLock)
+        {
+            long bytes = 0;
+            int count = 0;
+            foreach (var pair in _memoryCache)
+            {
+                if (!pair.Value.IsValueCreated || !pair.Value.Value.IsCompletedSuccessfully)
+                    continue;
+                bytes += pair.Value.Value.Result?.LongLength ?? 0;
+                count++;
+            }
+            if (bytes <= MobileCacheBudget && count <= 96)
+                return;
+            // Only remove completed entries; in-flight requests remain shared.
+            foreach (var pair in _memoryCache)
+            {
+                if (pair.Key == keep || !pair.Value.IsValueCreated ||
+                    !pair.Value.Value.IsCompletedSuccessfully)
+                    continue;
+                if (_memoryCache.TryRemove(pair))
+                {
+                    bytes -= pair.Value.Value.Result?.LongLength ?? 0;
+                    count--;
+                }
+                if (bytes <= MobileCacheBudget && count <= 96)
+                    break;
+            }
+        }
     }
 
     private async Task<byte[]?> LoadCoreAsync(Uri uri, string category)
@@ -93,6 +131,8 @@ public sealed class RemoteImageCache
             {
                 if (DateTime.UtcNow - File.GetLastWriteTimeUtc(cachePath) <= DiskLifetime)
                 {
+                    if (OperatingSystem.IsAndroid() && new FileInfo(cachePath).Length > MobileImageLimit)
+                        return null;
                     var cachedBytes = await File.ReadAllBytesAsync(cachePath).ConfigureAwait(false);
                     if (cachedBytes.Length > 0)
                         return cachedBytes;
@@ -106,16 +146,27 @@ public sealed class RemoteImageCache
 
         try
         {
-            var bytes = await _httpClient.GetByteArrayAsync(uri).ConfigureAwait(false);
-            if (bytes.Length == 0)
+            var bytes = OperatingSystem.IsAndroid()
+                ? await DownloadMobileImageAsync(uri).ConfigureAwait(false)
+                : await _httpClient.GetByteArrayAsync(uri).ConfigureAwait(false);
+            if (bytes is null || bytes.Length == 0)
                 return null;
 
             if (cachePath is not null)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
                 var temporaryPath = $"{cachePath}.{Guid.NewGuid():N}.tmp";
-                await File.WriteAllBytesAsync(temporaryPath, bytes).ConfigureAwait(false);
-                File.Move(temporaryPath, cachePath, overwrite: true);
+                try
+                {
+                    await File.WriteAllBytesAsync(temporaryPath, bytes).ConfigureAwait(false);
+                    File.Move(temporaryPath, cachePath, overwrite: true);
+                }
+                finally
+                {
+                    try { File.Delete(temporaryPath); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
             }
 
             return bytes;
@@ -124,6 +175,35 @@ public sealed class RemoteImageCache
         {
             Logger.Warning("Images", $"Could not cache remote image {uri.Host}: {exception.Message}");
             return null;
+        }
+    }
+
+    private async Task<byte[]?> DownloadMobileImageAsync(Uri uri)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await _mobileDownloads.WaitAsync(timeout.Token).ConfigureAwait(false);
+        try
+        {
+            using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead,
+                timeout.Token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            if (response.Content.Headers.ContentLength > MobileImageLimit)
+                return null;
+            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            using var data = new MemoryStream();
+            var buffer = new byte[32 * 1024];
+            int read;
+            while ((read = await stream.ReadAsync(buffer.AsMemory(), timeout.Token).ConfigureAwait(false)) != 0)
+            {
+                if (data.Length + read > MobileImageLimit)
+                    return null;
+                data.Write(buffer, 0, read);
+            }
+            return data.ToArray();
+        }
+        finally
+        {
+            _mobileDownloads.Release();
         }
     }
 

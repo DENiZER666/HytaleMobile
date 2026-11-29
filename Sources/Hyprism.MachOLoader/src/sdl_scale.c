@@ -266,7 +266,7 @@ static SDL_FunctionPointer w_GL_GetProcAddress(const char *proc)
 void gl_tune_frame(void);
 
 #ifdef HYPRISM_MACHO_LIBRARY
-static atomic_int g_frame_fps10, g_gpu_ready, g_thermal_cap;
+static atomic_int g_frame_fps10, g_gpu_ready, g_thermal_cap, g_frame_ms10;
 static atomic_llong g_fps_updated_ns;
 static char g_gpu[160];
 
@@ -281,6 +281,12 @@ JNIEXPORT jint JNICALL Java_org_hyprism_game_GameSettingsPanel_nativeFps10(JNIEn
 {
     long long stamp = atomic_load(&g_fps_updated_ns);
     return stamp && monotonic_ns() - stamp < 4000000000LL ? atomic_load(&g_frame_fps10) : 0;
+}
+
+JNIEXPORT jint JNICALL Java_org_hyprism_game_HytaleActivity_nativeFrameTime10(JNIEnv *env, jclass cls)
+{
+    long long stamp = atomic_load(&g_fps_updated_ns);
+    return stamp && monotonic_ns() - stamp < 4000000000LL ? atomic_load(&g_frame_ms10) : 0;
 }
 
 JNIEXPORT jstring JNICALL Java_org_hyprism_game_GameSettingsPanel_nativeRenderer(JNIEnv *env, jclass cls)
@@ -356,6 +362,17 @@ static bool w_GL_SwapWindow(SDL_Window *window)
     double swap_ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
     if (last.tv_sec) {
         double dt = (t1.tv_sec - last.tv_sec) * 1e3 + (t1.tv_nsec - last.tv_nsec) / 1e6;
+        if (dt > 4000) {
+            // Do not count a suspended/backgrounded application as a slow frame.
+            frames = 0;
+            sum_interval = max_interval = sum_swap = 0;
+            window_start = t1;
+#ifdef HYPRISM_MACHO_LIBRARY
+            atomic_store(&g_fps_updated_ns, 0);
+#endif
+            last = t1;
+            return ok;
+        }
         sum_interval += dt;
         if (dt > max_interval)
             max_interval = dt;
@@ -369,6 +386,7 @@ static bool w_GL_SwapWindow(SDL_Window *window)
     if (elapsed >= 2.0 && frames) {
 #ifdef HYPRISM_MACHO_LIBRARY
         atomic_store(&g_frame_fps10, (int)(frames / elapsed * 10.0 + 0.5));
+        atomic_store(&g_frame_ms10, (int)(sum_interval / frames * 10.0 + 0.5));
         atomic_store(&g_fps_updated_ns, monotonic_ns());
 #endif
         if (perf)
